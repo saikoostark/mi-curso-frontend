@@ -1,0 +1,408 @@
+// Types mirroring the backend response DTOs (see the NestJS OpenAPI doc at /docs-json).
+
+export interface UserView {
+  id: string;
+  email: string;
+  username: string;
+  firstName: string | null;
+  lastName: string | null;
+  phone: string | null;
+  bio: string | null;
+  avatarUrl: string | null;
+  isSuperuser: boolean;
+  emailVerified: boolean;
+  deletedAt: string | null;
+  createdAt: string;
+}
+
+export type MediaKind = 'video' | 'image' | 'file';
+export type MediaStatus =
+  | 'pending'
+  | 'uploaded'
+  | 'processing'
+  | 'ready'
+  | 'failed';
+
+export interface MediaAssetView {
+  id: string;
+  kind: MediaKind;
+  status: MediaStatus;
+  progress: number;
+  mimeType: string;
+  sizeBytes: number;
+  originalName: string;
+  publicUrl: string | null;
+  playbackUrl: string | null;
+  durationSeconds: number | null;
+  errorMessage: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PaginationMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+  hasNext: boolean;
+  hasPrevious: boolean;
+}
+
+export interface Page<T> {
+  page: T[];
+  pagination: PaginationMeta;
+}
+
+export interface ApiErrorDetail {
+  field?: string;
+  message: string;
+}
+
+export interface ApiErrorBody {
+  code: string;
+  message: string;
+  details?: ApiErrorDetail[];
+  meta?: Record<string, unknown>;
+}
+
+export interface SessionData {
+  accessToken: string;
+  user: UserView;
+}
+
+export interface MessageData {
+  message: string;
+}
+
+export interface CreateUploadInput {
+  kind: MediaKind;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+export interface UploadMint {
+  assetId: string;
+  uploadUrl: string;
+}
+
+// Courses & catalogs
+export type CourseStatus = 'draft' | 'published' | 'archived';
+export type CourseVisibility = 'public' | 'private';
+
+export interface CourseOwnerView {
+  id: string;
+  username: string;
+  firstName: string | null;
+  lastName: string | null;
+  bio: string | null;
+  avatarUrl: string | null;
+}
+
+export interface CourseCatalogView {
+  id: string;
+  name: string;
+  slug: string;
+  parentId: string | null;
+}
+
+export interface CourseView {
+  id: string;
+  ownerId: string;
+  owner: CourseOwnerView;
+  title: string;
+  slug: string;
+  description: string | null;
+  priceCents: number;
+  visibility: CourseVisibility;
+  status: CourseStatus;
+  enrollmentCount: number;
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  catalogs: CourseCatalogView[];
+  /** Only present on detail reads with the viewer resolved. */
+  viewer?: CourseViewerState;
+}
+
+/** Viewer-relative entitlements attached to `GET /courses/:id`. */
+export interface CourseViewerState {
+  isOwner: boolean;
+  enrollmentStatus: 'active' | 'revoked' | null;
+  canAccessContent: boolean;
+  isPurchasable: boolean;
+}
+
+// Wallets & enrollments
+export interface WalletView {
+  walletId: string | null;
+  userId: string;
+  currency: string;
+  /** Decimal string (USD cents) — never parse into a float. */
+  balanceCents: string;
+}
+
+export interface WalletTransactionView {
+  id: string;
+  kind: 'wallet_credit' | 'course_purchase' | 'course_refund';
+  /** Signed wallet-side amount in USD cents (decimal string). */
+  amountCents: string;
+  currency: string;
+  description: string;
+  createdAt: string;
+}
+
+export interface EnrolledCourseView {
+  id: string;
+  title: string;
+  slug: string;
+  ownerId: string;
+  status: CourseStatus;
+  visibility: CourseVisibility;
+  /** False once the course is soft-deleted: history survives, content does not. */
+  contentAvailable: boolean;
+}
+
+export interface EnrollmentView {
+  id: string;
+  status: 'active' | 'revoked';
+  enrolledAt: string;
+  revokedAt: string | null;
+  course: EnrolledCourseView;
+}
+
+export interface AdminWalletRowView {
+  walletId: string;
+  userId: string;
+  email: string;
+  username: string;
+  firstName: string | null;
+  lastName: string | null;
+  currency: string;
+  balanceCents: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WalletTopupView {
+  id: string;
+  source: 'admin_manual' | 'payment_provider';
+  status: 'pending' | 'credited' | 'failed' | 'canceled';
+  amountCents: string;
+  currency: string;
+  targetUserId: string;
+  idempotencyKey: string;
+  externalReference: string | null;
+  creditedTransactionId: string | null;
+  createdAt: string;
+}
+
+export interface CreditWalletOutcome {
+  topup: WalletTopupView;
+  wallet: WalletView;
+  replayed: boolean;
+}
+
+export interface CatalogTreeNode {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  parentId: string | null;
+  children: CatalogTreeNode[];
+}
+
+export interface CatalogTree {
+  catalogs: CatalogTreeNode[];
+}
+
+export interface LessonView {
+  id: string;
+  sectionId: string;
+  title: string;
+  description: string | null;
+  videoUrl: string | null;
+  durationSeconds: number | null;
+  isPreview: boolean;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SectionView {
+  id: string;
+  courseId: string;
+  title: string;
+  position: number;
+  lessons: LessonView[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CurriculumView {
+  courseId: string;
+  sections: SectionView[];
+  totalLessons: number;
+  totalDurationSeconds: number;
+}
+
+// Sessions & email change
+export interface SessionView {
+  id: string;
+  ip: string | null;
+  userAgent: string | null;
+  createdAt: string;
+  lastUsedAt: string;
+  expiresAt: string;
+  current: boolean;
+}
+
+export interface PendingEmailChange {
+  newEmail: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface EmailChangePreview {
+  newEmail: string;
+  expiresAt: string;
+}
+
+export interface CreateCourseInput {
+  title: string;
+  slug: string;
+  description?: string | null;
+  priceCents?: number;
+  visibility?: CourseVisibility;
+  catalogIds?: string[];
+}
+
+export interface UpdateCourseInput {
+  title?: string;
+  slug?: string;
+  description?: string | null;
+  priceCents?: number;
+  visibility?: CourseVisibility;
+  status?: CourseStatus;
+  catalogIds?: string[];
+}
+
+// Curriculum authoring
+export interface CreateSectionInput {
+  title: string;
+}
+
+export interface UpdateSectionInput {
+  title?: string;
+}
+
+export interface CreateLessonInput {
+  title: string;
+  description?: string | null;
+  videoUrl?: string | null;
+  durationSeconds?: number | null;
+  isPreview?: boolean;
+}
+
+export interface UpdateLessonInput {
+  title?: string;
+  description?: string | null;
+  videoUrl?: string | null;
+  durationSeconds?: number | null;
+  isPreview?: boolean;
+}
+
+// Admin surface
+export type AdminUserStatus = 'active' | 'deleted' | 'all';
+
+export interface CreateUserInput {
+  email: string;
+  username: string;
+  password: string;
+  passwordConfirm: string;
+  firstName?: string | null;
+  lastName?: string | null;
+  phone?: string | null;
+}
+
+export interface UpdateUserInput {
+  email?: string;
+  username?: string;
+  firstName?: string | null;
+  lastName?: string | null;
+  phone?: string | null;
+  bio?: string | null;
+  avatarUrl?: string | null;
+}
+
+export interface RestoreUserInput {
+  email?: string;
+  username?: string;
+}
+
+export interface AttributeView {
+  key: string;
+  description: string;
+}
+
+export interface GroupView {
+  id: string;
+  name: string;
+  description: string | null;
+  attributes: string[];
+}
+
+export interface GroupDetail extends GroupView {
+  members: string[];
+}
+
+export interface CreateGroupInput {
+  name: string;
+  description?: string | null;
+}
+
+export interface UpdateGroupInput {
+  name?: string;
+  description?: string | null;
+}
+
+export interface AuditLogView {
+  id: string;
+  actorUserId: string | null;
+  action: string;
+  targetType: string | null;
+  targetId: string | null;
+  ip: string | null;
+  userAgent: string | null;
+  statusCode: number;
+  success: boolean;
+  createdAt: string;
+}
+
+export interface AdminCatalogView {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  parentId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateCatalogInput {
+  name: string;
+  slug: string;
+  description?: string | null;
+  parentId?: string | null;
+}
+
+export interface UpdateCatalogInput {
+  name?: string;
+  slug?: string;
+  description?: string | null;
+  parentId?: string | null;
+}
+
+export interface AdminCreateCourseInput extends CreateCourseInput {
+  ownerId: string;
+}

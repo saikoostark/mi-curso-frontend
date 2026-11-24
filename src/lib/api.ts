@@ -1,0 +1,821 @@
+import type {
+  AdminCatalogView,
+  AdminCreateCourseInput,
+  ApiErrorBody,
+  ApiErrorDetail,
+  AttributeView,
+  AuditLogView,
+  CatalogTree,
+  CourseView,
+  CreateCatalogInput,
+  CreateCourseInput,
+  CreateGroupInput,
+  CreateLessonInput,
+  CreateSectionInput,
+  CreateUploadInput,
+  CreateUserInput,
+  AdminWalletRowView,
+  CreditWalletOutcome,
+  CurriculumView,
+  EmailChangePreview,
+  EnrollmentView,
+  GroupDetail,
+  GroupView,
+  LessonView,
+  MediaAssetView,
+  MediaKind,
+  MessageData,
+  Page,
+  PendingEmailChange,
+  RestoreUserInput,
+  SectionView,
+  SessionData,
+  SessionView,
+  UpdateCatalogInput,
+  UpdateCourseInput,
+  UpdateGroupInput,
+  UpdateLessonInput,
+  UpdateSectionInput,
+  UpdateUserInput,
+  UploadMint,
+  UserView,
+  WalletTransactionView,
+  WalletView,
+} from './types';
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000';
+
+let accessToken: string | null = null;
+
+export function setAccessToken(token: string | null): void {
+  accessToken = token;
+}
+
+export function getAccessToken(): string | null {
+  return accessToken;
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details?: ApiErrorDetail[];
+  readonly meta?: Record<string, unknown>;
+
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    details?: ApiErrorDetail[],
+    meta?: Record<string, unknown>,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.details = details;
+    this.meta = meta;
+  }
+}
+
+// Endpoints that legitimately answer 401 without a valid session — retrying
+// them after a silent refresh would loop (or, for logout, resurrect the session).
+const NO_REFRESH_PATHS = new Set([
+  '/auth/refresh',
+  '/auth/login',
+  '/auth/register',
+  '/auth/logout',
+  '/auth/logout/current',
+  '/auth/logout/others',
+]);
+
+interface Envelope<T> {
+  success?: boolean;
+  data?: T;
+  error?: ApiErrorBody;
+}
+
+async function parseBody<T>(res: Response): Promise<Envelope<T>> {
+  const text = await res.text();
+  if (!text) return {};
+  try {
+    return JSON.parse(text) as Envelope<T>;
+  } catch {
+    return {};
+  }
+}
+
+async function doFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (init?.body != null && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (accessToken) {
+    headers.set('Authorization', `Bearer ${accessToken}`);
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      ...init,
+      headers,
+      credentials: 'include',
+    });
+  } catch {
+    throw new ApiError(0, 'network_error', 'Could not reach the server.');
+  }
+
+  const body = await parseBody<T>(res);
+
+  if (!res.ok || body.success === false) {
+    const error = body.error;
+    throw new ApiError(
+      res.status,
+      error?.code ?? `http_${res.status}`,
+      error?.message ?? `Request failed (${res.status}).`,
+      error?.details,
+      error?.meta,
+    );
+  }
+
+  return body.data as T;
+}
+
+/**
+ * Performs an authenticated API call, transparently refreshing the access
+ * token once when the server rejects it as expired.
+ */
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  try {
+    return await doFetch<T>(path, init);
+  } catch (err) {
+    const canRefresh =
+      accessToken !== null &&
+      !NO_REFRESH_PATHS.has(path) &&
+      err instanceof ApiError &&
+      err.status === 401;
+    if (!canRefresh) throw err;
+
+    try {
+      await refreshSession();
+      return await doFetch<T>(path, init);
+    } catch {
+      setAccessToken(null);
+      throw err;
+    }
+  }
+}
+
+/**
+ * Exchanges the httpOnly refresh cookie for a fresh access token and user.
+ * Called on app bootstrap and when an authenticated request 401s.
+ */
+export async function refreshSession(): Promise<SessionData> {
+  const res = await fetch(`${API_URL}/auth/refresh`, {
+    method: 'POST',
+    credentials: 'include',
+  });
+  const body = await parseBody<SessionData>(res);
+
+  if (!res.ok || body.success === false || !body.data) {
+    const error = body.error;
+    throw new ApiError(
+      res.status,
+      error?.code ?? `http_${res.status}`,
+      error?.message ?? 'Session expired.',
+      error?.details,
+      error?.meta,
+    );
+  }
+
+  setAccessToken(body.data.accessToken);
+  return body.data;
+}
+
+export const api = {
+  login(identifier: string, password: string): Promise<SessionData> {
+    return request<SessionData>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ identifier, password }),
+    });
+  },
+
+  register(input: {
+    email: string;
+    username: string;
+    password: string;
+    passwordConfirm: string;
+  }): Promise<MessageData> {
+    return request<MessageData>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  verifyEmail(token: string): Promise<MessageData> {
+    return request<MessageData>(
+      `/auth/verify-email?token=${encodeURIComponent(token)}`,
+    );
+  },
+
+  me(): Promise<UserView> {
+    return request<UserView>('/auth/me');
+  },
+
+  logoutCurrent(): Promise<MessageData> {
+    return request<MessageData>('/auth/logout/current', { method: 'POST' });
+  },
+
+  listMedia(params: {
+    page?: number;
+    limit?: number;
+    kind?: MediaKind;
+  } = {}): Promise<Page<MediaAssetView>> {
+    const q = new URLSearchParams();
+    if (params.page) q.set('page', String(params.page));
+    if (params.limit) q.set('limit', String(params.limit));
+    if (params.kind) q.set('kind', params.kind);
+    const qs = q.toString();
+    return request<Page<MediaAssetView>>(`/media${qs ? `?${qs}` : ''}`);
+  },
+
+  getMedia(id: string): Promise<MediaAssetView> {
+    return request<MediaAssetView>(`/media/${id}`);
+  },
+
+  mintUpload(input: CreateUploadInput): Promise<UploadMint> {
+    return request<UploadMint>('/media/uploads', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  completeUpload(id: string): Promise<MediaAssetView> {
+    return request<MediaAssetView>(`/media/uploads/${id}/complete`, {
+      method: 'POST',
+    });
+  },
+
+  deleteMedia(id: string): Promise<void> {
+    return request<void>(`/media/${id}`, { method: 'DELETE' });
+  },
+
+  getCatalogTree(): Promise<CatalogTree> {
+    return request<CatalogTree>('/catalogs');
+  },
+
+  getCourse(id: string): Promise<CourseView> {
+    return request<CourseView>(`/courses/${id}`);
+  },
+
+  listPublicCourses(params: {
+    page?: number;
+    limit?: number;
+    catalogId?: string;
+    search?: string;
+    sort?: string;
+    order?: string;
+  } = {}): Promise<Page<CourseView>> {
+    const q = new URLSearchParams();
+    if (params.page) q.set('page', String(params.page));
+    if (params.limit) q.set('limit', String(params.limit));
+    if (params.catalogId) q.set('catalogId', params.catalogId);
+    if (params.search) q.set('search', params.search);
+    if (params.sort) q.set('sort', params.sort);
+    if (params.order) q.set('order', params.order);
+    const qs = q.toString();
+    return request<Page<CourseView>>(`/courses${qs ? `?${qs}` : ''}`);
+  },
+
+  getCurriculum(courseId: string): Promise<CurriculumView> {
+    return request<CurriculumView>(`/courses/${courseId}/curriculum`);
+  },
+
+  forgotPassword(identifier: string): Promise<MessageData> {
+    return request<MessageData>('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ identifier }),
+    });
+  },
+
+  resetPassword(input: {
+    token: string;
+    newPassword: string;
+    passwordConfirm: string;
+  }): Promise<MessageData> {
+    return request<MessageData>('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateProfile(input: {
+    firstName?: string | null;
+    lastName?: string | null;
+    phone?: string | null;
+    bio?: string | null;
+    avatarUrl?: string | null;
+  }): Promise<UserView> {
+    return request<UserView>('/auth/me', {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+
+  changePassword(input: {
+    currentPassword: string;
+    newPassword: string;
+    passwordConfirm: string;
+  }): Promise<MessageData> {
+    return request<MessageData>('/auth/password', {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+
+  deleteAccount(password: string): Promise<MessageData> {
+    return request<MessageData>('/auth/delete-account', {
+      method: 'POST',
+      body: JSON.stringify({ password, confirm: true }),
+    });
+  },
+
+  listSessions(): Promise<{ sessions: SessionView[] }> {
+    return request<{ sessions: SessionView[] }>('/auth/sessions');
+  },
+
+  revokeSession(id: string): Promise<MessageData> {
+    return request<MessageData>(`/auth/sessions/${id}`, { method: 'DELETE' });
+  },
+
+  changeEmail(input: { email: string; password: string }): Promise<MessageData> {
+    return request<MessageData>('/auth/email', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  getPendingEmail(): Promise<PendingEmailChange | null> {
+    return request<PendingEmailChange | null>('/auth/email');
+  },
+
+  cancelEmailChange(): Promise<MessageData> {
+    return request<MessageData>('/auth/email', { method: 'DELETE' });
+  },
+
+  previewEmailApprove(token: string): Promise<EmailChangePreview> {
+    return request<EmailChangePreview>(
+      `/auth/email/approve?token=${encodeURIComponent(token)}`,
+    );
+  },
+
+  approveEmail(token: string): Promise<MessageData> {
+    return request<MessageData>('/auth/email/approve', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
+  },
+
+  listMyCourses(params: {
+    page?: number;
+    limit?: number;
+    status?: string;
+    visibility?: string;
+    search?: string;
+    sort?: string;
+    order?: string;
+  } = {}): Promise<Page<CourseView>> {
+    const q = new URLSearchParams();
+    if (params.page) q.set('page', String(params.page));
+    if (params.limit) q.set('limit', String(params.limit));
+    if (params.status) q.set('status', params.status);
+    if (params.visibility) q.set('visibility', params.visibility);
+    if (params.search) q.set('search', params.search);
+    if (params.sort) q.set('sort', params.sort);
+    if (params.order) q.set('order', params.order);
+    const qs = q.toString();
+    return request<Page<CourseView>>(`/courses/mine${qs ? `?${qs}` : ''}`);
+  },
+
+  createCourse(input: CreateCourseInput): Promise<CourseView> {
+    return request<CourseView>('/courses', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateCourse(id: string, input: UpdateCourseInput): Promise<CourseView> {
+    return request<CourseView>(`/courses/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+
+  deleteCourse(id: string): Promise<MessageData> {
+    return request<MessageData>(`/courses/${id}`, { method: 'DELETE' });
+  },
+
+  createSection(courseId: string, input: CreateSectionInput): Promise<SectionView> {
+    return request<SectionView>(`/courses/${courseId}/sections`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateSection(
+    courseId: string,
+    sectionId: string,
+    input: UpdateSectionInput,
+  ): Promise<SectionView> {
+    return request<SectionView>(
+      `/courses/${courseId}/sections/${sectionId}`,
+      { method: 'PATCH', body: JSON.stringify(input) },
+    );
+  },
+
+  deleteSection(courseId: string, sectionId: string): Promise<MessageData> {
+    return request<MessageData>(`/courses/${courseId}/sections/${sectionId}`, {
+      method: 'DELETE',
+    });
+  },
+
+  reorderSections(courseId: string, sectionIds: string[]): Promise<CurriculumView> {
+    return request<CurriculumView>(`/courses/${courseId}/sections/order`, {
+      method: 'PUT',
+      body: JSON.stringify({ sectionIds }),
+    });
+  },
+
+  createLesson(
+    courseId: string,
+    sectionId: string,
+    input: CreateLessonInput,
+  ): Promise<LessonView> {
+    return request<LessonView>(
+      `/courses/${courseId}/sections/${sectionId}/lessons`,
+      { method: 'POST', body: JSON.stringify(input) },
+    );
+  },
+
+  updateLesson(
+    courseId: string,
+    sectionId: string,
+    lessonId: string,
+    input: UpdateLessonInput,
+  ): Promise<LessonView> {
+    return request<LessonView>(
+      `/courses/${courseId}/sections/${sectionId}/lessons/${lessonId}`,
+      { method: 'PATCH', body: JSON.stringify(input) },
+    );
+  },
+
+  deleteLesson(
+    courseId: string,
+    sectionId: string,
+    lessonId: string,
+  ): Promise<MessageData> {
+    return request<MessageData>(
+      `/courses/${courseId}/sections/${sectionId}/lessons/${lessonId}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  reorderLessons(
+    courseId: string,
+    sectionId: string,
+    lessonIds: string[],
+  ): Promise<CurriculumView> {
+    return request<CurriculumView>(
+      `/courses/${courseId}/sections/${sectionId}/lessons/order`,
+      { method: 'PUT', body: JSON.stringify({ lessonIds }) },
+    );
+  },
+
+  // Deleted-account self-service recovery.
+  recoverAccount(email: string): Promise<MessageData> {
+    return request<MessageData>('/auth/recover-account', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  approveRecovery(token: string): Promise<MessageData> {
+    return request<MessageData>('/auth/recover-account/approve', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
+  },
+
+  logoutAll(): Promise<MessageData> {
+    return request<MessageData>('/auth/logout', { method: 'POST' });
+  },
+
+  logoutOthers(): Promise<MessageData> {
+    return request<MessageData>('/auth/logout/others', { method: 'POST' });
+  },
+
+  // Enrollments (My Learning).
+  listMyEnrollments(
+    params: { page?: number; limit?: number } = {},
+  ): Promise<Page<EnrollmentView>> {
+    const q = new URLSearchParams();
+    if (params.page) q.set('page', String(params.page));
+    if (params.limit) q.set('limit', String(params.limit));
+    const qs = q.toString();
+    return request<Page<EnrollmentView>>(
+      `/enrollments/mine${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  // Wallet.
+  getWallet(): Promise<WalletView> {
+    return request<WalletView>('/wallet');
+  },
+
+  listWalletTransactions(
+    params: { page?: number; limit?: number } = {},
+  ): Promise<Page<WalletTransactionView>> {
+    const q = new URLSearchParams();
+    if (params.page) q.set('page', String(params.page));
+    if (params.limit) q.set('limit', String(params.limit));
+    const qs = q.toString();
+    return request<Page<WalletTransactionView>>(
+      `/wallet/transactions${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  admin: {
+    listUsers(params: {
+      page?: number;
+      limit?: number;
+      status?: string;
+      search?: string;
+      emailVerified?: boolean;
+      isSuperuser?: boolean;
+      sort?: string;
+      order?: string;
+    } = {}): Promise<Page<UserView>> {
+      const q = new URLSearchParams();
+      if (params.page) q.set('page', String(params.page));
+      if (params.limit) q.set('limit', String(params.limit));
+      if (params.status) q.set('status', params.status);
+      if (params.search) q.set('search', params.search);
+      if (params.emailVerified != null)
+        q.set('emailVerified', String(params.emailVerified));
+      if (params.isSuperuser != null)
+        q.set('isSuperuser', String(params.isSuperuser));
+      if (params.sort) q.set('sort', params.sort);
+      if (params.order) q.set('order', params.order);
+      const qs = q.toString();
+      return request<Page<UserView>>(`/users${qs ? `?${qs}` : ''}`);
+    },
+
+    createUser(input: CreateUserInput): Promise<UserView> {
+      return request<UserView>('/users', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      });
+    },
+
+    getUser(id: string, withDeleted = false): Promise<UserView> {
+      const qs = withDeleted ? '?withDeleted=true' : '';
+      return request<UserView>(`/users/${id}${qs}`);
+    },
+
+    updateUser(id: string, input: UpdateUserInput): Promise<UserView> {
+      return request<UserView>(`/users/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      });
+    },
+
+    restoreUser(id: string, input: RestoreUserInput): Promise<UserView> {
+      return request<UserView>(`/users/${id}/restore`, {
+        method: 'POST',
+        body: JSON.stringify(input),
+      });
+    },
+
+    deleteUser(id: string): Promise<MessageData> {
+      return request<MessageData>(`/users/${id}`, { method: 'DELETE' });
+    },
+
+    grantUserAttribute(id: string, key: string): Promise<MessageData> {
+      return request<MessageData>(`/users/${id}/attributes/${key}`, {
+        method: 'PUT',
+      });
+    },
+
+    revokeUserAttribute(id: string, key: string): Promise<MessageData> {
+      return request<MessageData>(`/users/${id}/attributes/${key}`, {
+        method: 'DELETE',
+      });
+    },
+
+    listGroups(): Promise<{ groups: GroupView[] }> {
+      return request<{ groups: GroupView[] }>('/groups');
+    },
+
+    createGroup(input: CreateGroupInput): Promise<GroupView> {
+      return request<GroupView>('/groups', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      });
+    },
+
+    getGroup(id: string): Promise<GroupDetail> {
+      return request<GroupDetail>(`/groups/${id}`);
+    },
+
+    updateGroup(id: string, input: UpdateGroupInput): Promise<GroupView> {
+      return request<GroupView>(`/groups/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      });
+    },
+
+    deleteGroup(id: string): Promise<MessageData> {
+      return request<MessageData>(`/groups/${id}`, { method: 'DELETE' });
+    },
+
+    attachGroupAttribute(id: string, key: string): Promise<{ attributes: string[] }> {
+      return request<{ attributes: string[] }>(`/groups/${id}/attributes/${key}`, {
+        method: 'PUT',
+      });
+    },
+
+    detachGroupAttribute(
+      id: string,
+      key: string,
+    ): Promise<{ attributes: string[] }> {
+      return request<{ attributes: string[] }>(
+        `/groups/${id}/attributes/${key}`,
+        { method: 'DELETE' },
+      );
+    },
+
+    addGroupMember(id: string, userId: string): Promise<MessageData> {
+      return request<MessageData>(`/groups/${id}/members/${userId}`, {
+        method: 'PUT',
+      });
+    },
+
+    removeGroupMember(id: string, userId: string): Promise<MessageData> {
+      return request<MessageData>(`/groups/${id}/members/${userId}`, {
+        method: 'DELETE',
+      });
+    },
+
+    listWallets(params: {
+      page?: number;
+      limit?: number;
+      search?: string;
+      sort?: string;
+      order?: string;
+    } = {}): Promise<Page<AdminWalletRowView>> {
+      const q = new URLSearchParams();
+      if (params.page) q.set('page', String(params.page));
+      if (params.limit) q.set('limit', String(params.limit));
+      if (params.search) q.set('search', params.search);
+      if (params.sort) q.set('sort', params.sort);
+      if (params.order) q.set('order', params.order);
+      const qs = q.toString();
+      return request<Page<AdminWalletRowView>>(
+        `/admin/wallets${qs ? `?${qs}` : ''}`,
+      );
+    },
+
+    getWallet(userId: string): Promise<WalletView> {
+      return request<WalletView>(`/admin/wallets/${userId}`);
+    },
+
+    listWalletTransactions(
+      userId: string,
+      params: { page?: number; limit?: number } = {},
+    ): Promise<Page<WalletTransactionView>> {
+      const q = new URLSearchParams();
+      if (params.page) q.set('page', String(params.page));
+      if (params.limit) q.set('limit', String(params.limit));
+      const qs = q.toString();
+      return request<Page<WalletTransactionView>>(
+        `/admin/wallets/${userId}/transactions${qs ? `?${qs}` : ''}`,
+      );
+    },
+
+    creditWallet(
+      userId: string,
+      input: { amountCents: string; reason: string },
+      idempotencyKey: string,
+    ): Promise<CreditWalletOutcome> {
+      return request<CreditWalletOutcome>(`/admin/wallets/${userId}/credits`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body: JSON.stringify(input),
+      });
+    },
+
+    listAttributes(): Promise<{ attributes: AttributeView[] }> {
+      return request<{ attributes: AttributeView[] }>('/attributes');
+    },
+
+    listAuditLogs(params: {
+      page?: number;
+      limit?: number;
+      action?: string;
+      actorUserId?: string;
+      targetType?: string;
+      targetId?: string;
+      success?: boolean;
+      from?: string;
+      to?: string;
+    } = {}): Promise<Page<AuditLogView>> {
+      const q = new URLSearchParams();
+      if (params.page) q.set('page', String(params.page));
+      if (params.limit) q.set('limit', String(params.limit));
+      if (params.action) q.set('action', params.action);
+      if (params.actorUserId) q.set('actorUserId', params.actorUserId);
+      if (params.targetType) q.set('targetType', params.targetType);
+      if (params.targetId) q.set('targetId', params.targetId);
+      if (params.success != null) q.set('success', String(params.success));
+      if (params.from) q.set('from', params.from);
+      if (params.to) q.set('to', params.to);
+      const qs = q.toString();
+      return request<Page<AuditLogView>>(`/audit-logs${qs ? `?${qs}` : ''}`);
+    },
+
+    listCatalogs(): Promise<{ catalogs: AdminCatalogView[] }> {
+      return request<{ catalogs: AdminCatalogView[] }>('/admin/catalogs');
+    },
+
+    getCatalog(id: string): Promise<AdminCatalogView> {
+      return request<AdminCatalogView>(`/admin/catalogs/${id}`);
+    },
+
+    createCatalog(input: CreateCatalogInput): Promise<AdminCatalogView> {
+      return request<AdminCatalogView>('/admin/catalogs', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      });
+    },
+
+    updateCatalog(
+      id: string,
+      input: UpdateCatalogInput,
+    ): Promise<AdminCatalogView> {
+      return request<AdminCatalogView>(`/admin/catalogs/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      });
+    },
+
+    deleteCatalog(id: string): Promise<MessageData> {
+      return request<MessageData>(`/admin/catalogs/${id}`, { method: 'DELETE' });
+    },
+
+    listCourses(params: {
+      page?: number;
+      limit?: number;
+      status?: string;
+      visibility?: string;
+      ownerId?: string;
+      catalogId?: string;
+      search?: string;
+      sort?: string;
+      order?: string;
+    } = {}): Promise<Page<CourseView>> {
+      const q = new URLSearchParams();
+      if (params.page) q.set('page', String(params.page));
+      if (params.limit) q.set('limit', String(params.limit));
+      if (params.status) q.set('status', params.status);
+      if (params.visibility) q.set('visibility', params.visibility);
+      if (params.ownerId) q.set('ownerId', params.ownerId);
+      if (params.catalogId) q.set('catalogId', params.catalogId);
+      if (params.search) q.set('search', params.search);
+      if (params.sort) q.set('sort', params.sort);
+      if (params.order) q.set('order', params.order);
+      const qs = q.toString();
+      return request<Page<CourseView>>(`/admin/courses${qs ? `?${qs}` : ''}`);
+    },
+
+    getCourse(id: string): Promise<CourseView> {
+      return request<CourseView>(`/admin/courses/${id}`);
+    },
+
+    createCourse(input: AdminCreateCourseInput): Promise<CourseView> {
+      return request<CourseView>('/admin/courses', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      });
+    },
+
+    updateCourse(id: string, input: UpdateCourseInput): Promise<CourseView> {
+      return request<CourseView>(`/admin/courses/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      });
+    },
+
+    deleteCourse(id: string): Promise<MessageData> {
+      return request<MessageData>(`/admin/courses/${id}`, { method: 'DELETE' });
+    },
+  },
+};

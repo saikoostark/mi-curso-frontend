@@ -1,0 +1,95 @@
+'use client';
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { api, refreshSession, setAccessToken } from '../api';
+import type { UserView } from '../types';
+
+type SessionStatus = 'loading' | 'authenticated' | 'unauthenticated';
+
+interface SessionContextValue {
+  user: UserView | null;
+  status: SessionStatus;
+  login: (identifier: string, password: string) => Promise<void>;
+  logout: () => Promise<void>;
+  refreshUser: () => Promise<void>;
+}
+
+const SessionContext = createContext<SessionContextValue | null>(null);
+
+export function SessionProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<UserView | null>(null);
+  const [status, setStatus] = useState<SessionStatus>('loading');
+  const startedRef = useRef(false);
+
+  useEffect(() => {
+    // StrictMode double-invokes effects in dev; the refresh endpoint rotates
+    // the token, so a second call would be treated as reuse and revoke sessions.
+    if (startedRef.current) return;
+    startedRef.current = true;
+
+    (async () => {
+      try {
+        const session = await refreshSession();
+        setUser(session.user);
+        setStatus('authenticated');
+      } catch {
+        setAccessToken(null);
+        setUser(null);
+        setStatus('unauthenticated');
+      }
+    })();
+  }, []);
+
+  const login = useCallback(async (identifier: string, password: string) => {
+    const session = await api.login(identifier, password);
+    setAccessToken(session.accessToken);
+    setUser(session.user);
+    setStatus('authenticated');
+  }, []);
+
+  const logout = useCallback(async () => {
+    try {
+      await api.logoutCurrent();
+    } catch {
+      // Ignore: the local session must be cleared regardless of server state.
+    } finally {
+      setAccessToken(null);
+      setUser(null);
+      setStatus('unauthenticated');
+    }
+  }, []);
+
+  const refreshUser = useCallback(async () => {
+    try {
+      const updated = await api.me();
+      setUser(updated);
+    } catch {
+      // Keep the current user on failure; the next authed call will refresh.
+    }
+  }, []);
+
+  const value = useMemo(
+    () => ({ user, status, login, logout, refreshUser }),
+    [user, status, login, logout, refreshUser],
+  );
+
+  return (
+    <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
+  );
+}
+
+export function useSession(): SessionContextValue {
+  const context = useContext(SessionContext);
+  if (!context) {
+    throw new Error('useSession must be used within a SessionProvider');
+  }
+  return context;
+}
