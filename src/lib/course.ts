@@ -15,6 +15,17 @@ export function formatPrice(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
 }
 
+export function ownerName(owner: {
+  username: string;
+  firstName: string | null;
+  lastName: string | null;
+}): string {
+  const name = [owner.firstName?.trim(), owner.lastName?.trim()]
+    .filter(Boolean)
+    .join(' ');
+  return name || owner.username;
+}
+
 export interface FlatCatalog {
   id: string;
   name: string;

@@ -203,6 +203,31 @@ export interface CreditWalletOutcome {
   replayed: boolean;
 }
 
+export type PurchaseStatus = 'completed' | 'refunded';
+
+export interface PurchaseView {
+  id: string;
+  buyerId: string;
+  sellerId: string;
+  courseId: string;
+  courseTitle: string;
+  amountCents: string;
+  currency: string;
+  status: PurchaseStatus;
+  purchaseTransactionId: string | null;
+  refundTransactionId: string | null;
+  purchasedAt: string;
+  refundedAt: string | null;
+  buyerUsername?: string | null;
+  buyerEmail?: string | null;
+}
+
+export interface PurchaseOutcome {
+  purchase: PurchaseView;
+  wallet: WalletView;
+  replayed: boolean;
+}
+
 export interface CatalogTreeNode {
   id: string;
   name: string;

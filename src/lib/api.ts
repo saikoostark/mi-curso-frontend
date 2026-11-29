@@ -27,6 +27,8 @@ import type {
   MessageData,
   Page,
   PendingEmailChange,
+  PurchaseOutcome,
+  PurchaseView,
   RestoreUserInput,
   SectionView,
   SessionData,
@@ -44,6 +46,11 @@ import type {
 } from './types';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000';
+
+/** Client-side `Idempotency-Key` for a single commerce command attempt. */
+export function idempotencyKey(): string {
+  return crypto.randomUUID();
+}
 
 let accessToken: string | null = null;
 
@@ -526,6 +533,25 @@ export const api = {
     );
   },
 
+  // Commerce.
+  enroll(courseId: string, idempotencyKey: string): Promise<PurchaseOutcome> {
+    return request<PurchaseOutcome>(`/courses/${courseId}/enrollment`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify({}),
+    });
+  },
+
+  listMyPurchases(
+    params: { page?: number; limit?: number } = {},
+  ): Promise<Page<PurchaseView>> {
+    const q = new URLSearchParams();
+    if (params.page) q.set('page', String(params.page));
+    if (params.limit) q.set('limit', String(params.limit));
+    const qs = q.toString();
+    return request<Page<PurchaseView>>(`/purchases/mine${qs ? `?${qs}` : ''}`);
+  },
+
   // Wallet.
   getWallet(): Promise<WalletView> {
     return request<WalletView>('/wallet');
@@ -710,6 +736,39 @@ export const api = {
         method: 'POST',
         headers: { 'Idempotency-Key': idempotencyKey },
         body: JSON.stringify(input),
+      });
+    },
+
+    listPurchases(params: {
+      page?: number;
+      limit?: number;
+      status?: string;
+      search?: string;
+      sort?: string;
+      order?: string;
+    } = {}): Promise<Page<PurchaseView>> {
+      const q = new URLSearchParams();
+      if (params.page) q.set('page', String(params.page));
+      if (params.limit) q.set('limit', String(params.limit));
+      if (params.status) q.set('status', params.status);
+      if (params.search) q.set('search', params.search);
+      if (params.sort) q.set('sort', params.sort);
+      if (params.order) q.set('order', params.order);
+      const qs = q.toString();
+      return request<Page<PurchaseView>>(
+        `/admin/purchases${qs ? `?${qs}` : ''}`,
+      );
+    },
+
+    refundPurchase(
+      purchaseId: string,
+      idempotencyKey: string,
+      reason?: string,
+    ): Promise<PurchaseOutcome> {
+      return request<PurchaseOutcome>(`/admin/purchases/${purchaseId}/refund`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body: JSON.stringify(reason ? { reason } : {}),
       });
     },
 

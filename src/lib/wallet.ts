@@ -10,6 +10,32 @@ export function formatUsdCents(cents: string): string {
 }
 
 /**
+ * Wallet balance fan-out.
+ *
+ * The header chip caches the balance in client state, and commerce commands
+ * return the post-movement balance before any navigation happens, so the
+ * writer publishes it here instead of waiting for a refetch.
+ */
+type BalanceListener = (cents: string) => void;
+
+const balanceListeners = new Set<BalanceListener>();
+
+export function subscribeWalletBalance(
+  listener: BalanceListener,
+): () => void {
+  balanceListeners.add(listener);
+  return () => {
+    balanceListeners.delete(listener);
+  };
+}
+
+export function publishWalletBalance(cents: string): void {
+  for (const listener of balanceListeners) {
+    listener(cents);
+  }
+}
+
+/**
  * Converts a user-entered dollar amount to a cents string.
  *
  * Returns `null` for malformed or non-positive input; the backend caps
