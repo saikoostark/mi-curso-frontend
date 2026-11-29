@@ -1,105 +1,79 @@
-'use client';
+"use client";
 
-import { useRouter } from 'next/navigation';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { useForm } from 'react-hook-form';
-import { toast } from 'sonner';
-import { api, ApiError } from '@/lib/api';
-import { useSession } from '@/lib/auth/session';
-import {
-  changePasswordSchema,
-  type ChangePasswordInput,
-} from '@/lib/validators';
-import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { useState } from "react";
+import { toast } from "sonner";
+import { ApiError, api } from "@/lib/api";
+import { Field, btn, cardCls, inputCls } from "@/lib/ui";
 
-export default function ChangePasswordPage() {
-  const router = useRouter();
-  const { logout } = useSession();
-  const {
-    register,
-    handleSubmit,
-    formState: { errors, isSubmitting },
-  } = useForm<ChangePasswordInput>({
-    resolver: zodResolver(changePasswordSchema),
+export default function PasswordPage() {
+  const [form, setForm] = useState({
+    currentPassword: "",
+    newPassword: "",
+    passwordConfirm: "",
   });
+  const [busy, setBusy] = useState(false);
 
-  const onSubmit = handleSubmit(async (values) => {
-    try {
-      await api.changePassword(values);
-      toast.success('Password changed. Sign in again.');
-      await logout();
-      router.replace('/login');
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Change failed.');
+  const set = (key: keyof typeof form) => (value: string) =>
+    setForm((f) => ({ ...f, [key]: value }));
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (form.newPassword !== form.passwordConfirm) {
+      toast.error("New passwords do not match.");
+      return;
     }
-  });
+    setBusy(true);
+    try {
+      const data = await api.changePassword(form);
+      toast.success(data.message);
+      setForm({ currentPassword: "", newPassword: "", passwordConfirm: "" });
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Change failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
-    <Card className="max-w-md">
-      <CardHeader>
-        <CardTitle>Change password</CardTitle>
-        <CardDescription>
-          Changing your password signs you out everywhere.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form onSubmit={onSubmit} className="grid gap-4">
-          <div className="grid gap-1.5">
-            <Label htmlFor="currentPassword">Current password</Label>
-            <Input
-              id="currentPassword"
-              type="password"
-              autoComplete="current-password"
-              {...register('currentPassword')}
-            />
-            {errors.currentPassword && (
-              <p className="text-sm text-destructive">
-                {errors.currentPassword.message}
-              </p>
-            )}
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="newPassword">New password</Label>
-            <Input
-              id="newPassword"
-              type="password"
-              autoComplete="new-password"
-              {...register('newPassword')}
-            />
-            {errors.newPassword && (
-              <p className="text-sm text-destructive">
-                {errors.newPassword.message}
-              </p>
-            )}
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="passwordConfirm">Confirm new password</Label>
-            <Input
-              id="passwordConfirm"
-              type="password"
-              autoComplete="new-password"
-              {...register('passwordConfirm')}
-            />
-            {errors.passwordConfirm && (
-              <p className="text-sm text-destructive">
-                {errors.passwordConfirm.message}
-              </p>
-            )}
-          </div>
-          <Button type="submit" disabled={isSubmitting}>
-            Change password
-          </Button>
-        </form>
-      </CardContent>
-    </Card>
+    <div className="mx-auto max-w-lg">
+      <h1 className="font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-tight">
+        Change password
+      </h1>
+      <form onSubmit={submit} className={`${cardCls} mt-8 space-y-4 p-8`}>
+        <Field label="Current password">
+          <input
+            className={inputCls}
+            type="password"
+            value={form.currentPassword}
+            onChange={(e) => set("currentPassword")(e.target.value)}
+            required
+            autoComplete="current-password"
+          />
+        </Field>
+        <Field label="New password">
+          <input
+            className={inputCls}
+            type="password"
+            value={form.newPassword}
+            onChange={(e) => set("newPassword")(e.target.value)}
+            required
+            autoComplete="new-password"
+          />
+        </Field>
+        <Field label="Confirm new password">
+          <input
+            className={inputCls}
+            type="password"
+            value={form.passwordConfirm}
+            onChange={(e) => set("passwordConfirm")(e.target.value)}
+            required
+            autoComplete="new-password"
+          />
+        </Field>
+        <button className={btn("primary", "w-full")} disabled={busy}>
+          {busy ? "Updating…" : "Update password"}
+        </button>
+      </form>
+    </div>
   );
 }

@@ -1,188 +1,165 @@
-'use client';
+"use client";
 
-import { useEffect, useState } from 'react';
-import Link from 'next/link';
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
-import { toast } from 'sonner';
-import { api, ApiError } from '@/lib/api';
-import { formatPrice } from '@/lib/course';
-import type { CourseView, Page } from '@/lib/types';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Skeleton } from '@/components/ui/skeleton';
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { ApiError, api } from "@/lib/api";
+import type { CourseView } from "@/lib/types";
+import { Pager } from "@/components/pager";
+import { btn, cardCls, chipCls, inputCls } from "@/lib/ui";
+import { formatPrice } from "@/lib/course";
 
-const FILTERS = [
-  { value: 'all', label: 'All' },
-  { value: 'draft', label: 'Drafts' },
-  { value: 'published', label: 'Published' },
-  { value: 'archived', label: 'Archived' },
-];
+const STATUS_STYLE: Record<string, string> = {
+  published: "text-[var(--accent)] border-[var(--accent)]/40",
+  draft: "text-amber-500 border-amber-500/40",
+  archived: "text-[var(--muted)] border-[var(--line)]",
+};
 
 export default function StudioCoursesPage() {
-  return (
-    <CoursesList />
-  );
-}
-
-function CoursesList() {
-  const [status, setStatus] = useState('all');
-  const [search, setSearch] = useState('');
+  const [courses, setCourses] = useState<CourseView[] | null>(null);
+  const [search, setSearch] = useState("");
+  const [debounced, setDebounced] = useState("");
+  const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
-  const [data, setData] = useState<Page<CourseView> | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [totalPages, setTotalPages] = useState(1);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebounced(search.trim());
+      setPage(1);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const result = await api.listMyCourses({
+        const data = await api.listMyCourses({
           page,
-          limit: 25,
-          status: status === 'all' ? undefined : status,
-          search: search || undefined,
+          limit: 12,
+          search: debounced || undefined,
+          status: status || undefined,
         });
-        if (!cancelled) setData(result);
+        if (!cancelled) {
+          setCourses(data.page);
+          setTotalPages(data.pagination.totalPages);
+        }
       } catch (err) {
         if (!cancelled) {
           toast.error(
-            err instanceof ApiError ? err.message : 'Could not load courses.',
+            err instanceof ApiError ? err.message : "Could not load courses.",
           );
+          setCourses([]);
         }
-      } finally {
-        if (!cancelled) setLoading(false);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [page, status, search]);
-
-  function changeFilter(next: string) {
-    setStatus(next);
-    setPage(1);
-    setLoading(true);
-  }
+  }, [page, debounced, status]);
 
   return (
-    <div className="grid gap-6">
-      <div className="flex items-center justify-between gap-4">
-        <div className="grid gap-1">
-          <div className="flex gap-1">
-            {FILTERS.map((f) => (
-              <Button
-                key={f.value}
-                variant={status === f.value ? 'secondary' : 'ghost'}
-                size="sm"
-                onClick={() => changeFilter(f.value)}
-              >
-                {f.label}
-              </Button>
-            ))}
-          </div>
+    <div>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-tight">
+            Your studio
+          </h1>
+          <p className="mt-1 text-sm text-[var(--muted)]">
+            Every account can author — no application, no gatekeeper.
+          </p>
         </div>
-        <Button asChild>
-          <Link href="/studio/courses/new">
-            <Plus />
-            New course
-          </Link>
-        </Button>
+        <Link href="/studio/courses/new" className={btn("primary")}>
+          New course
+        </Link>
       </div>
 
-      <Input
-        placeholder="Search your courses…"
-        value={search}
-        onChange={(e) => {
-          setSearch(e.target.value);
-          setPage(1);
-          setLoading(true);
-        }}
-      />
+      <div className="mt-6 flex flex-wrap gap-3">
+        <input
+          className={`${inputCls} max-w-xs`}
+          placeholder="Search your courses…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <select
+          className={`${inputCls} w-auto`}
+          value={status}
+          onChange={(e) => {
+            setStatus(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">Any status</option>
+          <option value="draft">Draft</option>
+          <option value="published">Published</option>
+          <option value="archived">Archived</option>
+        </select>
+      </div>
 
-      {loading ? (
-        <div className="grid gap-2">
-          <Skeleton className="h-16 w-full" />
-          <Skeleton className="h-16 w-full" />
-          <Skeleton className="h-16 w-full" />
+      {courses === null ? (
+        <div className={`${cardCls} mt-8 h-64 animate-pulse opacity-60`} />
+      ) : courses.length === 0 ? (
+        <div className={`${cardCls} mt-8 px-8 py-16 text-center`}>
+          <p className="font-[family-name:var(--font-display)] text-lg font-bold">
+            No courses yet
+          </p>
+          <p className="mt-2 text-sm text-[var(--muted)]">
+            Draft one, build its curriculum, publish when it ships.
+          </p>
+          <Link
+            href="/studio/courses/new"
+            className={btn("primary", "mt-6")}
+          >
+            Create your first course
+          </Link>
         </div>
-      ) : data && data.page.length > 0 ? (
-        <>
-          <ul className="grid gap-2">
-            {data.page.map((course) => (
-              <li key={course.id}>
+      ) : (
+        <ul className="mt-8 space-y-3">
+          {courses.map((course) => (
+            <li
+              key={course.id}
+              className={`${cardCls} flex flex-wrap items-center justify-between gap-4 p-5`}
+            >
+              <div className="min-w-0">
+                <p className="flex items-center gap-2">
+                  <span
+                    className={`${chipCls} ${STATUS_STYLE[course.status] ?? ""}`}
+                  >
+                    {course.status}
+                  </span>
+                  <Link
+                    href={`/studio/courses/${course.id}`}
+                    className="truncate font-[family-name:var(--font-display)] font-bold hover:text-[var(--accent)]"
+                  >
+                    {course.title}
+                  </Link>
+                </p>
+                <p className="mt-1 text-xs text-[var(--muted)]">
+                  {formatPrice(course.priceCents)} · {course.visibility} ·{" "}
+                  {course.enrollmentCount} enrolled
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <Link
+                  href={`/studio/courses/${course.id}/curriculum`}
+                  className={btn("secondary", "px-4 py-1.5 text-xs")}
+                >
+                  Curriculum
+                </Link>
                 <Link
                   href={`/studio/courses/${course.id}`}
-                  className="flex items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors hover:bg-muted/50"
+                  className={btn("secondary", "px-4 py-1.5 text-xs")}
                 >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">
-                      {course.title}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      /{course.slug} · {formatPrice(course.priceCents)} ·{' '}
-                      {course.enrollmentCount} enrolled
-                    </p>
-                  </div>
-                  <Badge variant={statusBadge(course.status)}>
-                    {course.status}
-                  </Badge>
+                  Edit
                 </Link>
-              </li>
-            ))}
-          </ul>
-
-          {data.pagination.totalPages > 1 && (
-            <div className="flex items-center justify-between text-sm text-muted-foreground">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!data.pagination.hasPrevious}
-                onClick={() => {
-                  setPage(page - 1);
-                  setLoading(true);
-                }}
-              >
-                <ChevronLeft />
-                Previous
-              </Button>
-              <span>
-                Page {data.pagination.page} of {data.pagination.totalPages}
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!data.pagination.hasNext}
-                onClick={() => {
-                  setPage(page + 1);
-                  setLoading(true);
-                }}
-              >
-                Next
-                <ChevronRight />
-              </Button>
-            </div>
-          )}
-        </>
-      ) : (
-        <Card>
-          <CardContent className="flex flex-col items-center gap-2 py-10 text-center">
-            <p className="text-sm text-muted-foreground">No courses yet.</p>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/studio/courses/new">
-                <Plus />
-                Create your first course
-              </Link>
-            </Button>
-          </CardContent>
-        </Card>
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
+
+      <Pager page={page} totalPages={totalPages} onChange={setPage} />
     </div>
   );
-}
-
-function statusBadge(status: CourseView['status']) {
-  if (status === 'published') return 'default' as const;
-  if (status === 'archived') return 'secondary' as const;
-  return 'outline' as const;
 }

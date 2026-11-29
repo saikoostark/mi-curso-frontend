@@ -1,196 +1,239 @@
-'use client';
+"use client";
 
-import { useEffect, useState } from 'react';
-import Link from 'next/link';
-import {
-  ChevronLeft,
-  ChevronRight,
-  File,
-  FileVideo,
-  Image as ImageIcon,
-  Plus,
-} from 'lucide-react';
-import { toast } from 'sonner';
-import { api, ApiError } from '@/lib/api';
-import { formatBytes, formatDate, statusVariant } from '@/lib/media';
-import type { MediaAssetView, MediaKind, Page } from '@/lib/types';
-import { UploadDialog } from '@/components/media/upload-dialog';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
+import { ApiError, api } from "@/lib/api";
+import type { MediaAssetView, MediaKind } from "@/lib/types";
+import { Pager } from "@/components/pager";
+import { UploadDialog } from "@/components/upload-dialog";
+import { Dialog } from "@/components/dialog";
+import { btn, cardCls, chipCls, inputCls } from "@/lib/ui";
 
-const FILTERS: { value: MediaKind | undefined; label: string }[] = [
-  { value: undefined, label: 'All' },
-  { value: 'video', label: 'Videos' },
-  { value: 'image', label: 'Images' },
-  { value: 'file', label: 'Files' },
-];
+function StatusChip({ asset }: { asset: MediaAssetView }) {
+  const colors: Record<string, string> = {
+    ready: "text-[var(--accent)] border-[var(--accent)]/40",
+    failed: "text-red-500 border-red-500/40",
+    processing: "text-amber-500 border-amber-500/40",
+    uploaded: "text-amber-500 border-amber-500/40",
+    pending: "text-[var(--muted)] border-[var(--line)]",
+  };
+  return (
+    <span className={`${chipCls} ${colors[asset.status] ?? ""}`}>
+      {asset.status}
+      {asset.status === "processing" ? ` ${asset.progress}%` : ""}
+    </span>
+  );
+}
 
 export default function MediaPage() {
-  const [filter, setFilter] = useState<MediaKind | undefined>(undefined);
+  const [assets, setAssets] = useState<MediaAssetView[] | null>(null);
+  const [kind, setKind] = useState<MediaKind | "">("");
   const [page, setPage] = useState(1);
-  const [reloadKey, setReloadKey] = useState(0);
-  const [data, setData] = useState<Page<MediaAssetView> | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [totalPages, setTotalPages] = useState(1);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [deleting, setDeleting] = useState<MediaAssetView | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const data = await api.listMedia({
+        page,
+        limit: 12,
+        kind: kind || undefined,
+      });
+      setAssets(data.page);
+      setTotalPages(data.pagination.totalPages);
+    } catch (err) {
+      toast.error(
+        err instanceof ApiError ? err.message : "Could not load media.",
+      );
+      setAssets([]);
+    }
+  }, [page, kind]);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const result = await api.listMedia({ page, limit: 25, kind: filter });
-        if (!cancelled) setData(result);
+        const data = await api.listMedia({
+          page,
+          limit: 12,
+          kind: kind || undefined,
+        });
+        if (!cancelled) {
+          setAssets(data.page);
+          setTotalPages(data.pagination.totalPages);
+        }
       } catch (err) {
         if (!cancelled) {
           toast.error(
-            err instanceof ApiError ? err.message : 'Could not load media.',
+            err instanceof ApiError ? err.message : "Could not load media.",
           );
+          setAssets([]);
         }
-      } finally {
-        if (!cancelled) setLoading(false);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [filter, page, reloadKey]);
+  }, [page, kind]);
 
-  function changeFilter(kind: MediaKind | undefined) {
-    setFilter(kind);
-    setPage(1);
-    setLoading(true);
-  }
+  // While anything is transcoding, refresh the list to move progress bars.
+  useEffect(() => {
+    if (!assets?.some((a) => a.status === "processing" || a.status === "uploaded")) {
+      return;
+    }
+    const timer = setInterval(() => {
+      void load();
+    }, 2500);
+    return () => clearInterval(timer);
+  }, [assets, load]);
 
-  function goToPage(p: number) {
-    setPage(p);
-    setLoading(true);
-  }
-
-  function handleUploaded() {
-    setLoading(true);
-    setReloadKey((key) => key + 1);
+  async function confirmDelete() {
+    if (!deleting) {
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.deleteMedia(deleting.id);
+      toast.success("Asset deleted.");
+      setDeleting(null);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Delete failed.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
-    <div className="grid gap-6">
-      <div className="flex items-center justify-between gap-4">
+    <div>
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Media</h1>
-          <p className="text-sm text-muted-foreground">
-            Your uploaded videos, images, and files.
+          <h1 className="font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-tight">
+            Media library
+          </h1>
+          <p className="mt-1 text-sm text-[var(--muted)]">
+            Uploads stream straight to storage; videos transcode to adaptive
+            HLS in the background.
           </p>
         </div>
-        <Button onClick={() => setUploadOpen(true)}>
-          <Plus />
-          Upload
-        </Button>
-      </div>
-
-      <div className="flex gap-1">
-        {FILTERS.map((f) => (
-          <Button
-            key={f.label}
-            variant={filter === f.value ? 'secondary' : 'ghost'}
-            size="sm"
-            onClick={() => changeFilter(f.value)}
+        <div className="flex items-center gap-3">
+          <select
+            className={`${inputCls} w-auto`}
+            value={kind}
+            onChange={(e) => {
+              setKind(e.target.value as MediaKind | "");
+              setPage(1);
+            }}
           >
-            {f.label}
-          </Button>
-        ))}
+            <option value="">All kinds</option>
+            <option value="video">Video</option>
+            <option value="image">Image</option>
+            <option value="file">File</option>
+          </select>
+          <button className={btn("primary")} onClick={() => setUploadOpen(true)}>
+            Upload
+          </button>
+        </div>
       </div>
 
-      {loading ? (
-        <div className="grid gap-2">
-          <Skeleton className="h-16 w-full" />
-          <Skeleton className="h-16 w-full" />
-          <Skeleton className="h-16 w-full" />
+      {assets === null ? (
+        <div className={`${cardCls} mt-8 h-64 animate-pulse opacity-60`} />
+      ) : assets.length === 0 ? (
+        <div className={`${cardCls} mt-8 px-8 py-16 text-center`}>
+          <p className="font-[family-name:var(--font-display)] text-lg font-bold">
+            Nothing uploaded yet
+          </p>
+          <p className="mt-2 text-sm text-[var(--muted)]">
+            Videos you upload here can be attached to lessons in the studio.
+          </p>
+          <button
+            className={btn("primary", "mt-6")}
+            onClick={() => setUploadOpen(true)}
+          >
+            Upload your first file
+          </button>
         </div>
-      ) : data && data.page.length > 0 ? (
-        <>
-          <ul className="grid gap-2">
-            {data.page.map((asset) => (
-              <li key={asset.id}>
+      ) : (
+        <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {assets.map((asset) => (
+            <li key={asset.id} className={`${cardCls} p-5`}>
+              <div className="flex items-center justify-between gap-2">
+                <span className={chipCls}>{asset.kind}</span>
+                <StatusChip asset={asset} />
+              </div>
+              <Link
+                href={`/media/${asset.id}`}
+                className="mt-3 block truncate font-[family-name:var(--font-display)] font-bold hover:text-[var(--accent)]"
+              >
+                {asset.originalName}
+              </Link>
+              <p className="mt-1 text-xs text-[var(--muted)]">
+                {(asset.sizeBytes / 1024 / 1024).toFixed(1)} MB ·{" "}
+                {new Date(asset.createdAt).toLocaleDateString()}
+              </p>
+              {asset.status === "processing" ? (
+                <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[var(--line)]">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[var(--accent)] to-[var(--accent-2)] transition-all"
+                    style={{ width: `${asset.progress}%` }}
+                  />
+                </div>
+              ) : null}
+              <div className="mt-4 flex gap-2">
                 <Link
                   href={`/media/${asset.id}`}
-                  className="flex items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors hover:bg-muted/50"
+                  className={btn("secondary", "px-4 py-1.5 text-xs")}
                 >
-                  <KindIcon kind={asset.kind} />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">
-                      {asset.originalName}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {formatBytes(asset.sizeBytes)} ·{' '}
-                      {formatDate(asset.createdAt)}
-                    </p>
-                  </div>
-                  <Badge variant={statusVariant(asset.status)}>
-                    {asset.status}
-                  </Badge>
+                  Open
                 </Link>
-              </li>
-            ))}
-          </ul>
-
-          {data.pagination.totalPages > 1 && (
-            <div className="flex items-center justify-between text-sm text-muted-foreground">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!data.pagination.hasPrevious}
-                onClick={() => goToPage(page - 1)}
-              >
-                <ChevronLeft />
-                Previous
-              </Button>
-              <span>
-                Page {data.pagination.page} of {data.pagination.totalPages} ·{' '}
-                {data.pagination.total} items
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!data.pagination.hasNext}
-                onClick={() => goToPage(page + 1)}
-              >
-                Next
-                <ChevronRight />
-              </Button>
-            </div>
-          )}
-        </>
-      ) : (
-        <Card>
-          <CardContent className="flex flex-col items-center gap-2 py-10 text-center">
-            <p className="text-sm text-muted-foreground">No media yet.</p>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setUploadOpen(true)}
-            >
-              <Plus />
-              Upload your first file
-            </Button>
-          </CardContent>
-        </Card>
+                <button
+                  className={btn("ghost", "px-3 py-1.5 text-xs text-red-500")}
+                  onClick={() => setDeleting(asset)}
+                >
+                  Delete
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
+
+      <Pager page={page} totalPages={totalPages} onChange={setPage} />
 
       <UploadDialog
         open={uploadOpen}
-        onOpenChange={setUploadOpen}
-        onUploaded={handleUploaded}
+        onClose={() => setUploadOpen(false)}
+        onUploaded={() => void load()}
       />
+
+      <Dialog
+        open={deleting !== null}
+        title="Delete this asset?"
+        onClose={() => setDeleting(null)}
+      >
+        <p className="text-sm text-[var(--muted)]">
+          <span className="font-bold text-[var(--text)]">
+            {deleting?.originalName}
+          </span>{" "}
+          will be removed from storage. Lessons referencing it lose their
+          video.
+        </p>
+        <div className="mt-5 flex justify-end gap-3">
+          <button className={btn("secondary")} onClick={() => setDeleting(null)}>
+            Cancel
+          </button>
+          <button
+            className={btn("danger")}
+            disabled={busy}
+            onClick={() => void confirmDelete()}
+          >
+            {busy ? "Deleting…" : "Delete"}
+          </button>
+        </div>
+      </Dialog>
     </div>
   );
-}
-
-function KindIcon({ kind }: { kind: MediaKind }) {
-  if (kind === 'video') {
-    return <FileVideo className="size-5 text-muted-foreground" />;
-  }
-  if (kind === 'image') {
-    return <ImageIcon className="size-5 text-muted-foreground" />;
-  }
-  return <File className="size-5 text-muted-foreground" />;
 }

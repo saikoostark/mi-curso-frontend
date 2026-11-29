@@ -1,342 +1,362 @@
-'use client';
+"use client";
 
-import { useEffect, useState } from 'react';
-import Link from 'next/link';
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { useForm } from 'react-hook-form';
-import { toast } from 'sonner';
-import { api, ApiError } from '@/lib/api';
-import {
-  adminCreateUserSchema,
-  type AdminCreateUserInput,
-} from '@/lib/validators';
-import type { Page, UserView } from '@/lib/types';
-import { AdminGate } from '@/components/admin/admin-gate';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Skeleton } from '@/components/ui/skeleton';
-
-const STATUS_FILTERS = [
-  { value: 'active', label: 'Active' },
-  { value: 'deleted', label: 'Deleted' },
-  { value: 'all', label: 'All' },
-];
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { ApiError, api } from "@/lib/api";
+import type { AttributeView, UserView } from "@/lib/types";
+import { AdminNav } from "@/components/admin-nav";
+import { Dialog } from "@/components/dialog";
+import { Pager } from "@/components/pager";
+import { btn, cardCls, chipCls, inputCls } from "@/lib/ui";
+import { Field } from "@/lib/ui";
 
 export default function AdminUsersPage() {
-  return (
-    <AdminGate>
-      <UsersList />
-    </AdminGate>
-  );
-}
-
-function UsersList() {
-  const [status, setStatus] = useState('active');
-  const [search, setSearch] = useState('');
+  const [users, setUsers] = useState<UserView[] | null>(null);
+  const [search, setSearch] = useState("");
+  const [debounced, setDebounced] = useState("");
+  const [status, setStatus] = useState("active");
   const [page, setPage] = useState(1);
-  const [data, setData] = useState<Page<UserView> | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [totalPages, setTotalPages] = useState(1);
+  const [busy, setBusy] = useState(false);
+
   const [createOpen, setCreateOpen] = useState(false);
+  const [createForm, setCreateForm] = useState({
+    email: "",
+    username: "",
+    password: "",
+    passwordConfirm: "",
+  });
+
+  const [attrUser, setAttrUser] = useState<UserView | null>(null);
+  const [attributes, setAttributes] = useState<AttributeView[]>([]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebounced(search.trim());
+      setPage(1);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const result = await api.admin.listUsers({
+        const data = await api.admin.listUsers({
           page,
-          limit: 25,
+          limit: 15,
           status,
-          search: search || undefined,
+          search: debounced || undefined,
         });
-        if (!cancelled) setData(result);
+        if (!cancelled) {
+          setUsers(data.page);
+          setTotalPages(data.pagination.totalPages);
+        }
       } catch (err) {
         if (!cancelled) {
           toast.error(
-            err instanceof ApiError ? err.message : 'Could not load users.',
+            err instanceof ApiError ? err.message : "Could not load users.",
           );
+          setUsers([]);
         }
-      } finally {
-        if (!cancelled) setLoading(false);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [page, status, search]);
+  }, [page, debounced, status]);
 
-  return (
-    <div className="grid gap-6">
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex gap-1">
-          {STATUS_FILTERS.map((f) => (
-            <Button
-              key={f.value}
-              variant={status === f.value ? 'secondary' : 'ghost'}
-              size="sm"
-              onClick={() => {
-                setStatus(f.value);
-                setPage(1);
-                setLoading(true);
-              }}
-            >
-              {f.label}
-            </Button>
-          ))}
-        </div>
-        <Button onClick={() => setCreateOpen(true)}>
-          <Plus />
-          Create user
-        </Button>
-      </div>
+  async function reload() {
+    const data = await api.admin.listUsers({
+      page,
+      limit: 15,
+      status,
+      search: debounced || undefined,
+    });
+    setUsers(data.page);
+    setTotalPages(data.pagination.totalPages);
+  }
 
-      <Input
-        placeholder="Search by email, username or name…"
-        value={search}
-        onChange={(e) => {
-          setSearch(e.target.value);
-          setPage(1);
-          setLoading(true);
-        }}
-      />
-
-      {loading ? (
-        <div className="grid gap-2">
-          <Skeleton className="h-14 w-full" />
-          <Skeleton className="h-14 w-full" />
-          <Skeleton className="h-14 w-full" />
-        </div>
-      ) : data && data.page.length > 0 ? (
-        <>
-          <ul className="grid gap-2">
-            {data.page.map((user) => (
-              <li key={user.id}>
-                <Link
-                  href={`/admin/users/${user.id}`}
-                  className="flex items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors hover:bg-muted/50"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">
-                      {user.username} · {user.email}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {[user.firstName, user.lastName].filter(Boolean).join(' ')}
-                      {!user.emailVerified && ' · unverified'}
-                    </p>
-                  </div>
-                  {user.deletedAt && (
-                    <Badge variant="destructive">deleted</Badge>
-                  )}
-                  {user.isSuperuser && <Badge>superuser</Badge>}
-                </Link>
-              </li>
-            ))}
-          </ul>
-
-          {data.pagination.totalPages > 1 && (
-            <div className="flex items-center justify-between text-sm text-muted-foreground">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!data.pagination.hasPrevious}
-                onClick={() => {
-                  setPage(page - 1);
-                  setLoading(true);
-                }}
-              >
-                <ChevronLeft />
-                Previous
-              </Button>
-              <span>
-                Page {data.pagination.page} of {data.pagination.totalPages} ·{' '}
-                {data.pagination.total} users
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!data.pagination.hasNext}
-                onClick={() => {
-                  setPage(page + 1);
-                  setLoading(true);
-                }}
-              >
-                Next
-                <ChevronRight />
-              </Button>
-            </div>
-          )}
-        </>
-      ) : (
-        <Card>
-          <CardContent className="py-10 text-center text-sm text-muted-foreground">
-            No users match the current filters.
-          </CardContent>
-        </Card>
-      )}
-
-      <CreateUserDialog
-        open={createOpen}
-        onOpenChange={setCreateOpen}
-        onCreated={() => {
-          setCreateOpen(false);
-          setLoading(true);
-          setPage(1);
-        }}
-      />
-    </div>
-  );
-}
-
-function CreateUserDialog({
-  open,
-  onOpenChange,
-  onCreated,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onCreated: () => void;
-}) {
-  const {
-    register,
-    handleSubmit,
-    reset,
-    formState: { errors, isSubmitting },
-  } = useForm<AdminCreateUserInput>({
-    resolver: zodResolver(adminCreateUserSchema),
-    defaultValues: {
-      email: '',
-      username: '',
-      password: '',
-      passwordConfirm: '',
-      firstName: '',
-      lastName: '',
-      phone: '',
-    },
-  });
-
-  async function onSubmit(values: AdminCreateUserInput) {
+  async function create(event: React.FormEvent) {
+    event.preventDefault();
+    if (createForm.password !== createForm.passwordConfirm) {
+      toast.error("Passwords do not match.");
+      return;
+    }
+    setBusy(true);
     try {
-      await api.admin.createUser({
-        email: values.email,
-        username: values.username,
-        password: values.password,
-        passwordConfirm: values.passwordConfirm,
-        firstName: values.firstName || null,
-        lastName: values.lastName || null,
-        phone: values.phone || null,
-      });
-      toast.success('User created (verified).');
-      reset();
-      onCreated();
+      await api.admin.createUser(createForm);
+      toast.success("User created.");
+      setCreateOpen(false);
+      setCreateForm({ email: "", username: "", password: "", passwordConfirm: "" });
+      await reload();
     } catch (err) {
-      toast.error(
-        err instanceof ApiError ? err.message : 'Could not create the user.',
-      );
+      toast.error(err instanceof ApiError ? err.message : "Create failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(user: UserView) {
+    setBusy(true);
+    try {
+      await api.admin.deleteUser(user.id);
+      toast.success(`Deleted ${user.username}.`);
+      await reload();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Delete failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function restore(user: UserView) {
+    setBusy(true);
+    try {
+      await api.admin.restoreUser(user.id, {});
+      toast.success(`Restored ${user.username}.`);
+      await reload();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Restore failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openAttributes(user: UserView) {
+    setAttrUser(user);
+    if (attributes.length === 0) {
+      try {
+        const catalog = await api.admin.listAttributes();
+        setAttributes(catalog.attributes);
+      } catch (err) {
+        toast.error(
+          err instanceof ApiError
+            ? err.message
+            : "Could not load attributes.",
+        );
+      }
+    }
+  }
+
+  async function toggleAttribute(key: string, grant: boolean) {
+    if (!attrUser) {
+      return;
+    }
+    try {
+      if (grant) {
+        await api.admin.grantUserAttribute(attrUser.id, key);
+      } else {
+        await api.admin.revokeUserAttribute(attrUser.id, key);
+      }
+      toast.success(grant ? `Granted ${key}.` : `Revoked ${key}.`);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Failed.");
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-svh overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Create user</DialogTitle>
-          <DialogDescription>
-            Accounts created here are immediately verified; no email is sent.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={handleSubmit(onSubmit)} className="grid gap-4">
-          <div className="grid gap-1.5">
-            <Label htmlFor="email">Email</Label>
-            <Input id="email" {...register('email')} />
-            {errors.email && (
-              <p className="text-sm text-destructive">{errors.email.message}</p>
-            )}
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="username">Username</Label>
-            <Input id="username" {...register('username')} />
-            {errors.username && (
-              <p className="text-sm text-destructive">
-                {errors.username.message}
-              </p>
-            )}
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="grid gap-1.5">
-              <Label htmlFor="password">Password</Label>
-              <Input id="password" type="password" {...register('password')} />
-              {errors.password && (
-                <p className="text-sm text-destructive">
-                  {errors.password.message}
-                </p>
-              )}
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="passwordConfirm">Confirm</Label>
-              <Input
-                id="passwordConfirm"
-                type="password"
-                {...register('passwordConfirm')}
-              />
-              {errors.passwordConfirm && (
-                <p className="text-sm text-destructive">
-                  {errors.passwordConfirm.message}
-                </p>
-              )}
-            </div>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="grid gap-1.5">
-              <Label htmlFor="firstName">First name</Label>
-              <Input id="firstName" {...register('firstName')} />
-              {errors.firstName && (
-                <p className="text-sm text-destructive">
-                  {errors.firstName.message}
-                </p>
-              )}
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="lastName">Last name</Label>
-              <Input id="lastName" {...register('lastName')} />
-              {errors.lastName && (
-                <p className="text-sm text-destructive">
-                  {errors.lastName.message}
-                </p>
-              )}
-            </div>
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="phone">Phone</Label>
-            <Input id="phone" {...register('phone')} />
-            {errors.phone && (
-              <p className="text-sm text-destructive">{errors.phone.message}</p>
-            )}
-          </div>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
+    <div>
+      <AdminNav />
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <h1 className="font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-tight">
+          Users
+        </h1>
+        <button className={btn("primary")} onClick={() => setCreateOpen(true)}>
+          Create user
+        </button>
+      </div>
+
+      <div className="mt-6 flex flex-wrap gap-3">
+        <input
+          className={`${inputCls} max-w-xs`}
+          placeholder="Search email/username…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <select
+          className={`${inputCls} w-auto`}
+          value={status}
+          onChange={(e) => {
+            setStatus(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="active">Active</option>
+          <option value="deleted">Deleted</option>
+          <option value="all">All</option>
+        </select>
+      </div>
+
+      {users === null ? (
+        <div className={`${cardCls} mt-8 h-64 animate-pulse opacity-60`} />
+      ) : (
+        <ul className="mt-8 space-y-3">
+          {users.map((user) => (
+            <li
+              key={user.id}
+              className={`${cardCls} flex flex-wrap items-center justify-between gap-3 p-5`}
             >
-              Cancel
-            </Button>
-            <Button type="submit" disabled={isSubmitting}>
-              Create
-            </Button>
-          </DialogFooter>
+              <div className="min-w-0">
+                <p className="flex flex-wrap items-center gap-2 text-sm font-bold">
+                  {user.username}
+                  {user.isSuperuser ? (
+                    <span className={chipCls}>superuser</span>
+                  ) : null}
+                  <span
+                    className={`${chipCls} ${
+                      user.emailVerified
+                        ? "text-[var(--accent)] border-[var(--accent)]/40"
+                        : "text-amber-500 border-amber-500/40"
+                    }`}
+                  >
+                    {user.emailVerified ? "verified" : "unverified"}
+                  </span>
+                  {user.deletedAt ? (
+                    <span className={`${chipCls} text-red-500`}>deleted</span>
+                  ) : null}
+                </p>
+                <p className="mt-1 truncate text-xs text-[var(--muted)]">
+                  {user.email} · joined{" "}
+                  {new Date(user.createdAt).toLocaleDateString()}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 text-xs">
+                <button
+                  className={btn("secondary", "px-3 py-1.5")}
+                  onClick={() => void openAttributes(user)}
+                >
+                  Attributes
+                </button>
+                {user.deletedAt ? (
+                  <button
+                    className={btn("secondary", "px-3 py-1.5")}
+                    disabled={busy}
+                    onClick={() => void restore(user)}
+                  >
+                    Restore
+                  </button>
+                ) : (
+                  <button
+                    className={btn("ghost", "px-3 py-1.5 text-red-500")}
+                    disabled={busy}
+                    onClick={() => void remove(user)}
+                  >
+                    Delete
+                  </button>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <Pager page={page} totalPages={totalPages} onChange={setPage} />
+
+      <Dialog
+        open={createOpen}
+        title="Create user"
+        onClose={() => setCreateOpen(false)}
+      >
+        <form onSubmit={create} className="space-y-4">
+          <Field label="Email">
+            <input
+              className={inputCls}
+              type="email"
+              value={createForm.email}
+              onChange={(e) =>
+                setCreateForm((f) => ({ ...f, email: e.target.value }))
+              }
+              required
+            />
+          </Field>
+          <Field label="Username">
+            <input
+              className={inputCls}
+              value={createForm.username}
+              onChange={(e) =>
+                setCreateForm((f) => ({ ...f, username: e.target.value }))
+              }
+              required
+            />
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Password">
+              <input
+                className={inputCls}
+                type="password"
+                value={createForm.password}
+                onChange={(e) =>
+                  setCreateForm((f) => ({ ...f, password: e.target.value }))
+                }
+                required
+              />
+            </Field>
+            <Field label="Confirm">
+              <input
+                className={inputCls}
+                type="password"
+                value={createForm.passwordConfirm}
+                onChange={(e) =>
+                  setCreateForm((f) => ({
+                    ...f,
+                    passwordConfirm: e.target.value,
+                  }))
+                }
+                required
+              />
+            </Field>
+          </div>
+          <button className={btn("primary", "w-full")} disabled={busy}>
+            {busy ? "Creating…" : "Create"}
+          </button>
         </form>
-      </DialogContent>
-    </Dialog>
+      </Dialog>
+
+      <Dialog
+        open={attrUser !== null}
+        title={`Capabilities — ${attrUser?.username ?? ""}`}
+        onClose={() => setAttrUser(null)}
+      >
+        <p className="mb-3 text-xs text-[var(--muted)]">
+          The server does not echo a user&rsquo;s current grants — use Grant or
+          Revoke directly (both are idempotent). Changes apply on the
+          user&rsquo;s next request.
+        </p>
+        {attributes.length === 0 ? (
+          <p className="text-sm text-[var(--muted)]">Loading catalog…</p>
+        ) : (
+          <ul className="max-h-80 space-y-2 overflow-auto">
+            {attributes.map((attribute) => (
+              <li
+                key={attribute.key}
+                className="flex items-center justify-between gap-3 rounded-xl border border-[var(--line)] px-4 py-2.5"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-bold">{attribute.key}</p>
+                  <p className="truncate text-xs text-[var(--muted)]">
+                    {attribute.description}
+                  </p>
+                </div>
+                <span className="flex gap-2 text-xs">
+                  <button
+                    className={btn("secondary", "px-3 py-1")}
+                    onClick={() => void toggleAttribute(attribute.key, true)}
+                  >
+                    Grant
+                  </button>
+                  <button
+                    className={btn("ghost", "px-3 py-1 text-red-500")}
+                    onClick={() => void toggleAttribute(attribute.key, false)}
+                  >
+                    Revoke
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Dialog>
+    </div>
   );
 }

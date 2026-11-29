@@ -1,170 +1,129 @@
-'use client';
+"use client";
 
-import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { toast } from 'sonner';
-import { api, ApiError } from '@/lib/api';
-import type { AuditLogView, Page } from '@/lib/types';
-import { AdminGate } from '@/components/admin/admin-gate';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { ApiError, api } from "@/lib/api";
+import type { AuditLogView } from "@/lib/types";
+import { AdminNav } from "@/components/admin-nav";
+import { Pager } from "@/components/pager";
+import { cardCls, chipCls, inputCls } from "@/lib/ui";
 
 export default function AdminAuditPage() {
-  return (
-    <AdminGate>
-      <AuditList />
-    </AdminGate>
-  );
-}
-
-function AuditList() {
-  const [action, setAction] = useState('');
-  const [success, setSuccess] = useState<string>('all');
+  const [rows, setRows] = useState<AuditLogView[] | null>(null);
+  const [action, setAction] = useState("");
+  const [debouncedAction, setDebouncedAction] = useState("");
+  const [success, setSuccess] = useState("");
   const [page, setPage] = useState(1);
-  const [data, setData] = useState<Page<AuditLogView> | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [totalPages, setTotalPages] = useState(1);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedAction(action.trim());
+      setPage(1);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [action]);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const result = await api.admin.listAuditLogs({
+        const data = await api.admin.listAuditLogs({
           page,
           limit: 25,
-          action: action || undefined,
-          success:
-            success === 'all' ? undefined : success === 'true' ? true : false,
+          action: debouncedAction || undefined,
+          success: success === "" ? undefined : success === "true",
         });
-        if (!cancelled) setData(result);
+        if (!cancelled) {
+          setRows(data.page);
+          setTotalPages(data.pagination.totalPages);
+        }
       } catch (err) {
         if (!cancelled) {
           toast.error(
-            err instanceof ApiError
-              ? err.message
-              : 'Could not load audit logs.',
+            err instanceof ApiError ? err.message : "Could not load audit.",
           );
+          setRows([]);
         }
-      } finally {
-        if (!cancelled) setLoading(false);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [page, action, success]);
+  }, [page, debouncedAction, success]);
 
   return (
-    <div className="grid gap-6">
-      <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
-        <Input
-          placeholder="Filter by action (e.g. users)…"
+    <div>
+      <AdminNav />
+      <h1 className="font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-tight">
+        Audit log
+      </h1>
+      <p className="mt-1 text-sm text-[var(--muted)]">
+        Append-only record of every privileged action.
+      </p>
+
+      <div className="mt-6 flex flex-wrap gap-3">
+        <input
+          className={`${inputCls} max-w-xs`}
+          placeholder="Filter by action…"
           value={action}
-          onChange={(e) => {
-            setAction(e.target.value);
-            setPage(1);
-            setLoading(true);
-          }}
+          onChange={(e) => setAction(e.target.value)}
         />
-        <Select
+        <select
+          className={`${inputCls} w-auto`}
           value={success}
-          onValueChange={(value) => {
-            setSuccess(value);
+          onChange={(e) => {
+            setSuccess(e.target.value);
             setPage(1);
-            setLoading(true);
           }}
         >
-          <SelectTrigger className="w-full sm:w-40">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All outcomes</SelectItem>
-            <SelectItem value="true">Success</SelectItem>
-            <SelectItem value="false">Failed</SelectItem>
-          </SelectContent>
-        </Select>
+          <option value="">Any result</option>
+          <option value="true">Success</option>
+          <option value="false">Failure</option>
+        </select>
       </div>
 
-      {loading ? (
-        <div className="grid gap-2">
-          <Skeleton className="h-14 w-full" />
-          <Skeleton className="h-14 w-full" />
-          <Skeleton className="h-14 w-full" />
+      {rows === null ? (
+        <div className={`${cardCls} mt-8 h-64 animate-pulse opacity-60`} />
+      ) : rows.length === 0 ? (
+        <div className={`${cardCls} mt-8 px-8 py-12 text-center text-sm text-[var(--muted)]`}>
+          Nothing logged for this filter.
         </div>
-      ) : data && data.page.length > 0 ? (
-        <>
-          <ul className="grid gap-2">
-            {data.page.map((log) => (
-              <li key={log.id}>
-                <div className="flex items-center gap-3 rounded-lg border px-3 py-2.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-mono text-sm">{log.action}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {log.targetType}
-                      {log.targetId ? ` / ${log.targetId}` : ''}
-                      {log.actorUserId ? ` · actor ${log.actorUserId}` : ''}
-                      {log.ip ? ` · ${log.ip}` : ''}
-                    </p>
-                  </div>
-                  <Badge variant={log.success ? 'default' : 'destructive'}>
-                    {log.statusCode}
-                  </Badge>
-                  <span className="text-xs text-muted-foreground">
-                    {new Date(log.createdAt).toLocaleString()}
-                  </span>
-                </div>
-              </li>
-            ))}
-          </ul>
-
-          {data.pagination.totalPages > 1 && (
-            <div className="flex items-center justify-between text-sm text-muted-foreground">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!data.pagination.hasPrevious}
-                onClick={() => {
-                  setPage(page - 1);
-                  setLoading(true);
-                }}
-              >
-                <ChevronLeft />
-                Previous
-              </Button>
-              <span>
-                Page {data.pagination.page} of {data.pagination.totalPages}
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!data.pagination.hasNext}
-                onClick={() => {
-                  setPage(page + 1);
-                  setLoading(true);
-                }}
-              >
-                Next
-                <ChevronRight />
-              </Button>
-            </div>
-          )}
-        </>
       ) : (
-        <Card>
-          <CardContent className="py-10 text-center text-sm text-muted-foreground">
-            No audit entries match the current filters.
-          </CardContent>
-        </Card>
+        <ul className="mt-8 space-y-2">
+          {rows.map((row) => (
+            <li
+              key={row.id}
+              className={`${cardCls} flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-sm`}
+            >
+              <div className="min-w-0">
+                <p className="flex flex-wrap items-center gap-2 font-bold">
+                  {row.action}
+                  <span
+                    className={`${chipCls} ${
+                      row.success
+                        ? "text-[var(--accent)] border-[var(--accent)]/40"
+                        : "text-red-500 border-red-500/40"
+                    }`}
+                  >
+                    {row.statusCode}
+                  </span>
+                </p>
+                <p className="mt-1 truncate text-xs text-[var(--muted)]">
+                  {row.targetType ? `${row.targetType} ${row.targetId ?? ""}` : ""}
+                  {row.actorUserId ? ` · actor ${row.actorUserId.slice(0, 8)}` : " · anonymous"}
+                  {row.ip ? ` · ${row.ip}` : ""}
+                </p>
+              </div>
+              <span className="text-xs text-[var(--muted)]">
+                {new Date(row.createdAt).toLocaleString()}
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
+
+      <Pager page={page} totalPages={totalPages} onChange={setPage} />
     </div>
   );
 }

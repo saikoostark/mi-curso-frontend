@@ -1,62 +1,29 @@
-'use client';
+"use client";
 
-import { useEffect, useState } from 'react';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { useForm } from 'react-hook-form';
-import { toast } from 'sonner';
-import { api, ApiError } from '@/lib/api';
-import type { PendingEmailChange } from '@/lib/types';
-import {
-  changeEmailSchema,
-  type ChangeEmailInput,
-} from '@/lib/validators';
-import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Skeleton } from '@/components/ui/skeleton';
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { ApiError, api } from "@/lib/api";
+import type { PendingEmailChange } from "@/lib/types";
+import { useSession } from "@/lib/auth/session";
+import { Field, btn, cardCls, inputCls } from "@/lib/ui";
 
 export default function EmailPage() {
-  const [pending, setPending] = useState<PendingEmailChange | null | undefined>(
-    undefined,
-  );
-  const {
-    register,
-    handleSubmit,
-    reset,
-    formState: { errors, isSubmitting },
-  } = useForm<ChangeEmailInput>({
-    resolver: zodResolver(changeEmailSchema),
-  });
-
-  async function load() {
-    try {
-      setPending(await api.getPendingEmail());
-    } catch (err) {
-      toast.error(
-        err instanceof ApiError ? err.message : 'Could not load email state.',
-      );
-    }
-  }
+  const { user } = useSession();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [pending, setPending] = useState<PendingEmailChange | null>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const result = await api.getPendingEmail();
-        if (!cancelled) setPending(result);
-      } catch (err) {
+        const data = await api.getPendingEmail();
         if (!cancelled) {
-          toast.error(
-            err instanceof ApiError ? err.message : 'Could not load email state.',
-          );
+          setPending(data);
         }
+      } catch {
+        /* no pending change is the normal case */
       }
     })();
     return () => {
@@ -64,96 +31,89 @@ export default function EmailPage() {
     };
   }, []);
 
-  const onSubmit = handleSubmit(async (values) => {
+  async function requestChange(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
     try {
-      await api.changeEmail(values);
-      reset();
-      await load();
-      toast.success('Check your current inbox to approve the change.');
+      const data = await api.changeEmail({ email, password });
+      toast.success(data.message);
+      setEmail("");
+      setPassword("");
+      const fresh = await api.getPendingEmail().catch(() => null);
+      setPending(fresh);
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Change failed.');
-    }
-  });
-
-  async function cancel() {
-    try {
-      await api.cancelEmailChange();
-      await load();
-      toast.success('Pending change cancelled.');
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Cancel failed.');
+      toast.error(err instanceof ApiError ? err.message : "Request failed.");
+    } finally {
+      setBusy(false);
     }
   }
 
-  if (pending === undefined) {
-    return <Skeleton className="h-40 w-full" />;
+  async function cancel() {
+    setBusy(true);
+    try {
+      const data = await api.cancelEmailChange();
+      toast.success(data.message);
+      setPending(null);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Cancel failed.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
-    <div className="grid gap-6">
-      <Card className="max-w-md">
-        <CardHeader>
-          <CardTitle>Email address</CardTitle>
-          <CardDescription>
-            Changing your email requires approving from your current address.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4">
-          {pending ? (
-            <div className="grid gap-3 text-sm">
-              <p>
-                Pending change to{' '}
-                <span className="font-medium">{pending.newEmail}</span>.
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Expires {new Date(pending.expiresAt).toLocaleString()}.
-              </p>
-              <Button
-                variant="outline"
-                size="sm"
-                className="w-fit"
-                onClick={cancel}
-              >
-                Cancel change
-              </Button>
-            </div>
-          ) : (
-            <form onSubmit={onSubmit} className="grid gap-4">
-              <div className="grid gap-1.5">
-                <Label htmlFor="email">New email</Label>
-                <Input
-                  id="email"
-                  type="email"
-                  autoComplete="email"
-                  {...register('email')}
-                />
-                {errors.email && (
-                  <p className="text-sm text-destructive">
-                    {errors.email.message}
-                  </p>
-                )}
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="password">Current password</Label>
-                <Input
-                  id="password"
-                  type="password"
-                  autoComplete="current-password"
-                  {...register('password')}
-                />
-                {errors.password && (
-                  <p className="text-sm text-destructive">
-                    {errors.password.message}
-                  </p>
-                )}
-              </div>
-              <Button type="submit" disabled={isSubmitting}>
-                Request change
-              </Button>
-            </form>
-          )}
-        </CardContent>
-      </Card>
+    <div className="mx-auto max-w-lg">
+      <h1 className="font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-tight">
+        Email address
+      </h1>
+      <p className="mt-1 text-sm text-[var(--muted)]">
+        Current:{" "}
+        <span className="font-bold text-[var(--text)]">{user?.email}</span>
+      </p>
+
+      {pending ? (
+        <div className={`${cardCls} mt-6 border-[var(--accent)]/50 p-6`}>
+          <p className="text-sm">
+            Change to{" "}
+            <span className="font-bold text-[var(--accent)]">
+              {pending.newEmail}
+            </span>{" "}
+            is awaiting confirmation — we emailed a link to the new address.
+          </p>
+          <button
+            className={btn("secondary", "mt-4")}
+            disabled={busy}
+            onClick={() => void cancel()}
+          >
+            Cancel change
+          </button>
+        </div>
+      ) : (
+        <form onSubmit={requestChange} className={`${cardCls} mt-8 space-y-4 p-8`}>
+          <Field label="New email">
+            <input
+              className={inputCls}
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+          </Field>
+          <Field label="Your password, to confirm">
+            <input
+              className={inputCls}
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              autoComplete="current-password"
+            />
+          </Field>
+          <button className={btn("primary", "w-full")} disabled={busy}>
+            {busy ? "Sending…" : "Request email change"}
+          </button>
+        </form>
+      )}
     </div>
   );
 }

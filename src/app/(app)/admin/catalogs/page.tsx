@@ -1,62 +1,56 @@
-'use client';
+"use client";
 
-import { useEffect, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { useForm, useWatch } from 'react-hook-form';
-import { toast } from 'sonner';
-import { api, ApiError } from '@/lib/api';
-import { catalogSchema, type CatalogInput } from '@/lib/validators';
-import type { AdminCatalogView } from '@/lib/types';
-import { AdminGate } from '@/components/admin/admin-gate';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
-import { Textarea } from '@/components/ui/textarea';
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { ApiError, api } from "@/lib/api";
+import type { AdminCatalogView } from "@/lib/types";
+import { AdminNav } from "@/components/admin-nav";
+import { Dialog } from "@/components/dialog";
+import { btn, cardCls, chipCls, inputCls } from "@/lib/ui";
+import { Field } from "@/lib/ui";
+import { slugify } from "@/components/course-fields";
 
-export default function AdminCatalogsPage() {
-  return (
-    <AdminGate>
-      <CatalogsList />
-    </AdminGate>
-  );
+interface Draft {
+  id: string | null;
+  name: string;
+  slug: string;
+  description: string;
+  parentId: string;
 }
 
-function CatalogsList() {
+const NEW_DRAFT: Draft = { id: null, name: "", slug: "", description: "", parentId: "" };
+
+export default function AdminCatalogsPage() {
   const [catalogs, setCatalogs] = useState<AdminCatalogView[] | null>(null);
-  const [dialog, setDialog] = useState<{
-    open: boolean;
-    catalog: AdminCatalogView | null;
-  }>({ open: false, catalog: null });
-  const [dialogKey, setDialogKey] = useState(0);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function load() {
+    try {
+      const data = await api.admin.listCatalogs();
+      setCatalogs(data.catalogs);
+    } catch (err) {
+      toast.error(
+        err instanceof ApiError ? err.message : "Could not load catalogs.",
+      );
+      setCatalogs([]);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const result = await api.admin.listCatalogs();
-        if (!cancelled) setCatalogs(result.catalogs);
+        const data = await api.admin.listCatalogs();
+        if (!cancelled) {
+          setCatalogs(data.catalogs);
+        }
       } catch (err) {
         if (!cancelled) {
           toast.error(
-            err instanceof ApiError ? err.message : 'Could not load catalogs.',
+            err instanceof ApiError
+              ? err.message
+              : "Could not load catalogs.",
           );
           setCatalogs([]);
         }
@@ -67,214 +61,193 @@ function CatalogsList() {
     };
   }, []);
 
-  function openDialog(catalog: AdminCatalogView | null) {
-    setDialog({ open: true, catalog });
-    setDialogKey((key) => key + 1);
-  }
-
-  async function reload() {
-    const result = await api.admin.listCatalogs().catch(() => ({ catalogs: [] }));
-    setCatalogs(result.catalogs);
-  }
-
-  async function handleDelete(catalog: AdminCatalogView) {
-    if (!window.confirm(`Delete catalog "${catalog.name}"?`)) return;
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (!draft) {
+      return;
+    }
+    setBusy(true);
     try {
-      await api.admin.deleteCatalog(catalog.id);
-      toast.success('Catalog deleted.');
-      await reload();
+      const body = {
+        name: draft.name,
+        slug: draft.slug || slugify(draft.name),
+        description: draft.description || null,
+        parentId: draft.parentId || null,
+      };
+      if (draft.id) {
+        await api.admin.updateCatalog(draft.id, body);
+        toast.success("Catalog updated.");
+      } else {
+        await api.admin.createCatalog(body);
+        toast.success("Catalog created.");
+      }
+      setDraft(null);
+      await load();
     } catch (err) {
-      toast.error(
-        err instanceof ApiError ? err.message : 'Could not delete the catalog.',
-      );
+      toast.error(err instanceof ApiError ? err.message : "Save failed.");
+    } finally {
+      setBusy(false);
     }
   }
 
-  if (catalogs === null) {
-    return <Skeleton className="h-64 w-full" />;
+  async function remove(catalog: AdminCatalogView) {
+    setBusy(true);
+    try {
+      await api.admin.deleteCatalog(catalog.id);
+      toast.success("Catalog deleted.");
+      await load();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Delete failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const byId = new Map((catalogs ?? []).map((c) => [c.id, c]));
+
+  function depth(catalog: AdminCatalogView): number {
+    let d = 0;
+    let parent = catalog.parentId ? byId.get(catalog.parentId) : undefined;
+    while (parent) {
+      d += 1;
+      parent = parent.parentId ? byId.get(parent.parentId) : undefined;
+    }
+    return d;
   }
 
   return (
-    <div className="grid gap-6">
-      <div className="flex justify-end">
-        <Button onClick={() => openDialog(null)}>
-          <Plus />
+    <div>
+      <AdminNav />
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <h1 className="font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-tight">
+          Catalogs
+        </h1>
+        <button className={btn("primary")} onClick={() => setDraft(NEW_DRAFT)}>
           Create catalog
-        </Button>
+        </button>
       </div>
 
-      {catalogs.length === 0 ? (
-        <Card>
-          <CardContent className="py-10 text-center text-sm text-muted-foreground">
-            No catalogs yet.
-          </CardContent>
-        </Card>
+      {catalogs === null ? (
+        <div className={`${cardCls} mt-8 h-64 animate-pulse opacity-60`} />
+      ) : catalogs.length === 0 ? (
+        <div className={`${cardCls} mt-8 px-8 py-12 text-center text-sm text-[var(--muted)]`}>
+          The field tree is empty — create a top-level catalog.
+        </div>
       ) : (
-        <ul className="grid gap-2">
+        <ul className="mt-8 space-y-2">
           {catalogs.map((catalog) => (
-            <li key={catalog.id}>
-              <div className="flex items-center gap-3 rounded-lg border px-3 py-2.5">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{catalog.name}</p>
-                  <p className="text-xs text-muted-foreground">
-                    /{catalog.slug}
-                    {catalog.parentId ? ' · child node' : ' · root node'}
+            <li
+              key={catalog.id}
+              className={`${cardCls} flex flex-wrap items-center justify-between gap-3 px-5 py-4`}
+              style={{ marginLeft: `${depth(catalog) * 24}px` }}
+            >
+              <div className="min-w-0">
+                <p className="flex flex-wrap items-center gap-2 text-sm font-bold">
+                  {catalog.name}
+                  <span className={chipCls}>{catalog.slug}</span>
+                  {catalog.parentId ? (
+                    <span className="text-xs font-normal text-[var(--muted)]">
+                      under {byId.get(catalog.parentId)?.name ?? "?"}
+                    </span>
+                  ) : null}
+                </p>
+                {catalog.description ? (
+                  <p className="mt-1 text-xs text-[var(--muted)]">
+                    {catalog.description}
                   </p>
-                </div>
-                <Button variant="ghost" size="sm" onClick={() => openDialog(catalog)}>
-                  Edit
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => handleDelete(catalog)}
+                ) : null}
+              </div>
+              <div className="flex gap-2 text-xs">
+                <button
+                  className={btn("secondary", "px-3 py-1.5")}
+                  onClick={() =>
+                    setDraft({
+                      id: catalog.id,
+                      name: catalog.name,
+                      slug: catalog.slug,
+                      description: catalog.description ?? "",
+                      parentId: catalog.parentId ?? "",
+                    })
+                  }
                 >
-                  <Trash2 className="size-4 text-destructive" />
-                </Button>
+                  Edit
+                </button>
+                <button
+                  className={btn("ghost", "px-3 py-1.5 text-red-500")}
+                  disabled={busy}
+                  onClick={() => void remove(catalog)}
+                >
+                  Delete
+                </button>
               </div>
             </li>
           ))}
         </ul>
       )}
 
-      <CatalogDialog
-        key={dialogKey}
-        open={dialog.open}
-        catalog={dialog.catalog}
-        catalogs={catalogs}
-        onClose={() => setDialog({ open: false, catalog: null })}
-        onSaved={async () => {
-          setDialog({ open: false, catalog: null });
-          await reload();
-        }}
-      />
+      <Dialog
+        open={draft !== null}
+        title={draft?.id ? "Edit catalog" : "Create catalog"}
+        onClose={() => setDraft(null)}
+      >
+        {draft ? (
+          <form onSubmit={save} className="space-y-4">
+            <Field label="Name">
+              <input
+                className={inputCls}
+                value={draft.name}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    name: e.target.value,
+                    slug: draft.id ? draft.slug : slugify(e.target.value),
+                  })
+                }
+                required
+              />
+            </Field>
+            <Field label="Slug">
+              <input
+                className={inputCls}
+                value={draft.slug}
+                onChange={(e) => setDraft({ ...draft, slug: e.target.value })}
+                required
+                pattern="[a-z0-9-]+"
+              />
+            </Field>
+            <Field label="Description">
+              <input
+                className={inputCls}
+                value={draft.description}
+                onChange={(e) =>
+                  setDraft({ ...draft, description: e.target.value })
+                }
+              />
+            </Field>
+            <Field label="Parent (optional)">
+              <select
+                className={inputCls}
+                value={draft.parentId}
+                onChange={(e) =>
+                  setDraft({ ...draft, parentId: e.target.value })
+                }
+              >
+                <option value="">— top level —</option>
+                {(catalogs ?? [])
+                  .filter((c) => c.id !== draft.id)
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+              </select>
+            </Field>
+            <button className={btn("primary", "w-full")} disabled={busy}>
+              {busy ? "Saving…" : "Save"}
+            </button>
+          </form>
+        ) : null}
+      </Dialog>
     </div>
-  );
-}
-
-function CatalogDialog({
-  open,
-  catalog,
-  catalogs,
-  onClose,
-  onSaved,
-}: {
-  open: boolean;
-  catalog: AdminCatalogView | null;
-  catalogs: AdminCatalogView[];
-  onClose: () => void;
-  onSaved: () => Promise<void>;
-}) {
-  const {
-    register,
-    handleSubmit,
-    setValue,
-    control,
-    formState: { errors, isSubmitting },
-  } = useForm<CatalogInput>({
-    resolver: zodResolver(catalogSchema),
-    defaultValues: {
-      name: catalog?.name ?? '',
-      slug: catalog?.slug ?? '',
-      description: catalog?.description ?? '',
-      parentId: catalog?.parentId ?? undefined,
-    },
-  });
-
-  const parentId = useWatch({ control, name: 'parentId' });
-
-  const parentOptions = catalogs.filter((c) => c.id !== catalog?.id);
-
-  async function onSubmit(values: CatalogInput) {
-    const payload = {
-      name: values.name,
-      slug: values.slug,
-      description: values.description?.trim() || null,
-      parentId: values.parentId || null,
-    };
-    try {
-      if (catalog) {
-        await api.admin.updateCatalog(catalog.id, payload);
-      } else {
-        await api.admin.createCatalog(payload);
-      }
-      toast.success(catalog ? 'Catalog updated.' : 'Catalog created.');
-      await onSaved();
-    } catch (err) {
-      toast.error(
-        err instanceof ApiError ? err.message : 'Could not save the catalog.',
-      );
-    }
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="max-h-svh overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{catalog ? 'Edit catalog' : 'Create catalog'}</DialogTitle>
-          <DialogDescription>
-            Catalogs form the course-category tree.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={handleSubmit(onSubmit)} className="grid gap-4">
-          <div className="grid gap-1.5">
-            <Label htmlFor="name">Name</Label>
-            <Input id="name" {...register('name')} />
-            {errors.name && (
-              <p className="text-sm text-destructive">{errors.name.message}</p>
-            )}
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="slug">Slug</Label>
-            <Input id="slug" {...register('slug')} />
-            {errors.slug && (
-              <p className="text-sm text-destructive">{errors.slug.message}</p>
-            )}
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="description">Description</Label>
-            <Textarea id="description" rows={3} {...register('description')} />
-            {errors.description && (
-              <p className="text-sm text-destructive">
-                {errors.description.message}
-              </p>
-            )}
-          </div>
-          <div className="grid gap-1.5">
-            <Label>Parent</Label>
-            <Select
-              value={parentId ?? 'root'}
-              onValueChange={(value) =>
-                setValue(
-                  'parentId',
-                  value === 'root' ? undefined : value,
-                  { shouldDirty: true },
-                )
-              }
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="root">Root (no parent)</SelectItem>
-                {parentOptions.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
-                    {c.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={isSubmitting}>
-              {catalog ? 'Save' : 'Create'}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
   );
 }

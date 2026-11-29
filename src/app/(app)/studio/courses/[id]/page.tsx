@@ -1,202 +1,203 @@
-'use client';
+"use client";
 
-import { use, useEffect, useState } from 'react';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { toast } from 'sonner';
-import { api, ApiError } from '@/lib/api';
-import { dollarsToCents, flattenCatalogs, type FlatCatalog } from '@/lib/course';
-import type { CourseView } from '@/lib/types';
-import type { CourseFormInput } from '@/lib/validators';
-import { CourseForm } from '@/components/studio/course-form';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { ApiError, api } from "@/lib/api";
+import type { CourseStatus, CourseView } from "@/lib/types";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
-import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
+  CourseFields,
+  EMPTY_COURSE,
+  coursePriceCents,
+  type CourseFormValue,
+} from "@/components/course-fields";
+import { Dialog } from "@/components/dialog";
+import { btn, cardCls, chipCls } from "@/lib/ui";
+import { centsToDollars } from "@/lib/course";
 
-export default function EditCoursePage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = use(params);
-  return (
-    <EditCourse id={id} />
-  );
-}
-
-function EditCourse({ id }: { id: string }) {
+export default function EditCoursePage() {
+  const params = useParams<{ id: string }>();
   const router = useRouter();
   const [course, setCourse] = useState<CourseView | null>(null);
-  const [catalogs, setCatalogs] = useState<FlatCatalog[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [value, setValue] = useState<CourseFormValue>(EMPTY_COURSE);
+  const [busy, setBusy] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const [courseData, tree] = await Promise.all([
-          api.getCourse(id),
-          api.getCatalogTree().catch(() => ({ catalogs: [] })),
-        ]);
-        if (cancelled) return;
-        setCourse(courseData);
-        setCatalogs(flattenCatalogs(tree.catalogs));
-      } catch (err) {
+        const data = await api.getCourse(params.id);
         if (!cancelled) {
-          setError(
-            err instanceof ApiError ? err.message : 'Could not load this course.',
-          );
+          setCourse(data);
+          setValue({
+            title: data.title,
+            slug: data.slug,
+            description: data.description ?? "",
+            priceDollars: centsToDollars(data.priceCents),
+            visibility: data.visibility,
+            catalogIds: data.catalogs.map((c) => c.id),
+          });
+        }
+      } catch {
+        if (!cancelled) {
+          toast.error("Course not found (or it belongs to another author).");
         }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [params.id]);
 
-  async function handleSubmit(values: CourseFormInput) {
+  async function save(event?: React.FormEvent) {
+    event?.preventDefault();
+    const priceCents = coursePriceCents(value);
+    if (priceCents === null) {
+      toast.error("Price must look like 0, 19 or 49.00.");
+      return;
+    }
+    setBusy(true);
     try {
-      const updated = await api.updateCourse(id, {
-        title: values.title,
-        slug: values.slug,
-        description: values.description?.trim() || null,
-        priceCents: dollarsToCents(values.priceDollars ?? '0'),
-        visibility: values.visibility ?? 'public',
-        catalogIds: values.catalogIds ?? [],
+      const updated = await api.updateCourse(params.id, {
+        title: value.title,
+        slug: value.slug,
+        description: value.description || null,
+        priceCents,
+        visibility: value.visibility,
+        catalogIds: value.catalogIds,
       });
       setCourse(updated);
-      toast.success('Course updated.');
+      toast.success("Saved.");
     } catch (err) {
-      toast.error(
-        err instanceof ApiError ? err.message : 'Could not update the course.',
-      );
+      toast.error(err instanceof ApiError ? err.message : "Save failed.");
+    } finally {
+      setBusy(false);
     }
   }
 
-  async function changeStatus(next: CourseView['status']) {
+  async function setStatus(status: CourseStatus) {
+    setBusy(true);
     try {
-      const updated = await api.updateCourse(id, { status: next });
+      const updated = await api.updateCourse(params.id, { status });
       setCourse(updated);
-      toast.success(
-        next === 'published' ? 'Course published.' : `Course marked ${next}.`,
-      );
+      toast.success(`Course ${status}.`);
     } catch (err) {
-      toast.error(
-        err instanceof ApiError ? err.message : 'Could not change the status.',
-      );
+      toast.error(err instanceof ApiError ? err.message : "Failed.");
+    } finally {
+      setBusy(false);
     }
   }
 
-  async function handleDelete() {
-    const confirmed = window.confirm(
-      'Delete this course? This cannot be undone.',
-    );
-    if (!confirmed) return;
+  async function remove() {
+    setBusy(true);
     try {
-      await api.deleteCourse(id);
-      toast.success('Course deleted.');
-      router.push('/studio/courses');
+      await api.deleteCourse(params.id);
+      toast.success("Course deleted.");
+      router.replace("/studio/courses");
     } catch (err) {
-      toast.error(
-        err instanceof ApiError ? err.message : 'Could not delete the course.',
-      );
+      toast.error(err instanceof ApiError ? err.message : "Delete failed.");
+      setBusy(false);
     }
   }
 
-  if (error) {
-    return <p className="text-sm text-destructive">{error}</p>;
-  }
-
-  if (!course || catalogs === null) {
-    return <Skeleton className="h-96 w-full" />;
+  if (!course) {
+    return <div className={`${cardCls} h-72 animate-pulse opacity-60`} />;
   }
 
   return (
-    <div className="grid gap-6">
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between gap-4">
-            <div className="grid gap-1">
-              <CardTitle>{course.title}</CardTitle>
-              <CardDescription>/{course.slug}</CardDescription>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button asChild variant="outline" size="sm">
-                <Link href={`/studio/courses/${course.id}/curriculum`}>
-                  Curriculum
-                </Link>
-              </Button>
-              <Badge variant="outline">{course.status}</Badge>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="grid gap-4">
-          <div className="grid gap-1.5 sm:w-64">
-            <Label>Status</Label>
-            <Select value={course.status} onValueChange={changeStatus}>
-              <SelectTrigger className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="draft">Draft</SelectItem>
-                <SelectItem value="published">Published</SelectItem>
-                <SelectItem value="archived">Archived</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </CardContent>
-      </Card>
+    <div className="mx-auto max-w-2xl">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-tight">
+          Edit course
+        </h1>
+        <span className={chipCls}>{course.status}</span>
+      </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Details</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <CourseForm
-            catalogs={catalogs}
-            submitLabel="Save changes"
-            onSubmit={handleSubmit}
-            initial={{
-              title: course.title,
-              slug: course.slug,
-              description: course.description ?? '',
-              priceCents: course.priceCents,
-              visibility: course.visibility,
-              catalogIds: course.catalogs.map((c) => c.id),
-            }}
-          />
-        </CardContent>
-      </Card>
+      <form onSubmit={save} className={`${cardCls} mt-8 p-8`}>
+        <CourseFields value={value} onChange={setValue} />
+        <div className="mt-6 flex flex-wrap gap-3">
+          <button className={btn("primary")} disabled={busy}>
+            {busy ? "Saving…" : "Save"}
+          </button>
+          {course.status !== "published" ? (
+            <button
+              type="button"
+              className={btn("secondary")}
+              disabled={busy}
+              onClick={() => void setStatus("published")}
+            >
+              Publish
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={btn("secondary")}
+              disabled={busy}
+              onClick={() => void setStatus("draft")}
+            >
+              Unpublish
+            </button>
+          )}
+          <button
+            type="button"
+            className={btn("secondary")}
+            disabled={busy}
+            onClick={() => void setStatus("archived")}
+          >
+            Archive
+          </button>
+          <Link
+            href={`/studio/courses/${course.id}/curriculum`}
+            className={btn("secondary")}
+          >
+            Curriculum →
+          </Link>
+        </div>
+      </form>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Danger zone</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-3">
-          <p className="text-sm text-muted-foreground">
-            Deleting a course soft-deletes it and its curriculum. This cannot be
-            undone.
-          </p>
-          <Button variant="destructive" className="w-fit" onClick={handleDelete}>
-            Delete course
-          </Button>
-        </CardContent>
-      </Card>
+      <div className="mt-8 rounded-2xl border border-red-500/30 p-6">
+        <h2 className="font-[family-name:var(--font-display)] font-bold text-red-500">
+          Delete this course
+        </h2>
+        <p className="mt-1 text-sm text-[var(--muted)]">
+          Soft-deleted; enrolled learners keep access to the ledger, but the
+          catalogue entry disappears.
+        </p>
+        <button
+          className={btn("danger", "mt-4")}
+          onClick={() => setDeleteOpen(true)}
+        >
+          Delete course
+        </button>
+      </div>
+
+      <Dialog
+        open={deleteOpen}
+        title="Delete course?"
+        onClose={() => setDeleteOpen(false)}
+      >
+        <p className="text-sm text-[var(--muted)]">
+          <span className="font-bold text-[var(--text)]">{course.title}</span>{" "}
+          and its curriculum will be hidden from everyone.
+        </p>
+        <div className="mt-5 flex justify-end gap-3">
+          <button
+            className={btn("secondary")}
+            onClick={() => setDeleteOpen(false)}
+          >
+            Cancel
+          </button>
+          <button
+            className={btn("danger")}
+            disabled={busy}
+            onClick={() => void remove()}
+          >
+            {busy ? "Deleting…" : "Delete"}
+          </button>
+        </div>
+      </Dialog>
     </div>
   );
 }

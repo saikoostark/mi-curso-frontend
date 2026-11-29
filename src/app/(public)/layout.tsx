@@ -1,16 +1,12 @@
-import { PublicHeader } from '@/components/public-header';
+import { AppHeader } from "@/components/app-header";
 
 export default function PublicLayout({
   children,
-}: {
-  children: React.ReactNode;
-}) {
+}: Readonly<{ children: React.ReactNode }>) {
   return (
-    <div className="flex min-h-svh flex-col">
-      <PublicHeader />
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
-        {children}
-      </main>
-    </div>
+    <>
+      <AppHeader />
+      <main className="mx-auto max-w-6xl px-6 py-10">{children}</main>
+    </>
   );
 }

@@ -1,289 +1,202 @@
-'use client';
+"use client";
 
-import { useEffect, useState } from 'react';
-import Link from 'next/link';
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
-import { toast } from 'sonner';
-import { api, ApiError } from '@/lib/api';
-import { dollarsToCents, flattenCatalogs, formatPrice, type FlatCatalog } from '@/lib/course';
-import type { CourseView, Page } from '@/lib/types';
-import type { CourseFormInput } from '@/lib/validators';
-import { AdminGate } from '@/components/admin/admin-gate';
-import { CourseForm } from '@/components/studio/course-form';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Skeleton } from '@/components/ui/skeleton';
-
-const FILTERS = [
-  { value: 'all', label: 'All' },
-  { value: 'draft', label: 'Drafts' },
-  { value: 'published', label: 'Published' },
-  { value: 'archived', label: 'Archived' },
-];
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { ApiError, api } from "@/lib/api";
+import type { CourseView } from "@/lib/types";
+import { AdminNav } from "@/components/admin-nav";
+import { Pager } from "@/components/pager";
+import { btn, cardCls, chipCls, inputCls } from "@/lib/ui";
+import { formatPrice } from "@/lib/course";
 
 export default function AdminCoursesPage() {
-  return (
-    <AdminGate>
-      <CoursesList />
-    </AdminGate>
-  );
-}
-
-function CoursesList() {
-  const [status, setStatus] = useState('all');
-  const [search, setSearch] = useState('');
+  const [courses, setCourses] = useState<CourseView[] | null>(null);
+  const [search, setSearch] = useState("");
+  const [debounced, setDebounced] = useState("");
+  const [status, setStatus] = useState("");
+  const [visibility, setVisibility] = useState("");
   const [page, setPage] = useState(1);
-  const [data, setData] = useState<Page<CourseView> | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [createOpen, setCreateOpen] = useState(false);
+  const [totalPages, setTotalPages] = useState(1);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebounced(search.trim());
+      setPage(1);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const result = await api.admin.listCourses({
+        const data = await api.admin.listCourses({
           page,
-          limit: 25,
-          status: status === 'all' ? undefined : status,
-          search: search || undefined,
+          limit: 15,
+          search: debounced || undefined,
+          status: status || undefined,
+          visibility: visibility || undefined,
         });
-        if (!cancelled) setData(result);
+        if (!cancelled) {
+          setCourses(data.page);
+          setTotalPages(data.pagination.totalPages);
+        }
       } catch (err) {
         if (!cancelled) {
           toast.error(
-            err instanceof ApiError ? err.message : 'Could not load courses.',
+            err instanceof ApiError ? err.message : "Could not load courses.",
           );
+          setCourses([]);
         }
-      } finally {
-        if (!cancelled) setLoading(false);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [page, status, search]);
+  }, [page, debounced, status, visibility]);
 
-  return (
-    <div className="grid gap-6">
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex gap-1">
-          {FILTERS.map((f) => (
-            <Button
-              key={f.value}
-              variant={status === f.value ? 'secondary' : 'ghost'}
-              size="sm"
-              onClick={() => {
-                setStatus(f.value);
-                setPage(1);
-                setLoading(true);
-              }}
-            >
-              {f.label}
-            </Button>
-          ))}
-        </div>
-        <Button onClick={() => setCreateOpen(true)}>
-          <Plus />
-          Create course
-        </Button>
-      </div>
+  async function reload() {
+    const data = await api.admin.listCourses({
+      page,
+      limit: 15,
+      search: debounced || undefined,
+      status: status || undefined,
+      visibility: visibility || undefined,
+    });
+    setCourses(data.page);
+    setTotalPages(data.pagination.totalPages);
+  }
 
-      <Input
-        placeholder="Search by title, slug or author…"
-        value={search}
-        onChange={(e) => {
-          setSearch(e.target.value);
-          setPage(1);
-          setLoading(true);
-        }}
-      />
-
-      {loading ? (
-        <div className="grid gap-2">
-          <Skeleton className="h-14 w-full" />
-          <Skeleton className="h-14 w-full" />
-          <Skeleton className="h-14 w-full" />
-        </div>
-      ) : data && data.page.length > 0 ? (
-        <>
-          <ul className="grid gap-2">
-            {data.page.map((course) => (
-              <li key={course.id}>
-                <Link
-                  href={`/admin/courses/${course.id}`}
-                  className="flex items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors hover:bg-muted/50"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">
-                      {course.title}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      by {course.owner.username} · {formatPrice(course.priceCents)}{' '}
-                      · {course.enrollmentCount} enrolled
-                    </p>
-                  </div>
-                  <Badge variant={statusBadge(course.status)}>
-                    {course.status}
-                  </Badge>
-                </Link>
-              </li>
-            ))}
-          </ul>
-
-          {data.pagination.totalPages > 1 && (
-            <div className="flex items-center justify-between text-sm text-muted-foreground">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!data.pagination.hasPrevious}
-                onClick={() => {
-                  setPage(page - 1);
-                  setLoading(true);
-                }}
-              >
-                <ChevronLeft />
-                Previous
-              </Button>
-              <span>
-                Page {data.pagination.page} of {data.pagination.totalPages}
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!data.pagination.hasNext}
-                onClick={() => {
-                  setPage(page + 1);
-                  setLoading(true);
-                }}
-              >
-                Next
-                <ChevronRight />
-              </Button>
-            </div>
-          )}
-        </>
-      ) : (
-        <Card>
-          <CardContent className="py-10 text-center text-sm text-muted-foreground">
-            No courses match the current filters.
-          </CardContent>
-        </Card>
-      )}
-
-      <CreateCourseDialog
-        open={createOpen}
-        onOpenChange={setCreateOpen}
-        onCreated={() => {
-          setCreateOpen(false);
-          setLoading(true);
-          setPage(1);
-        }}
-      />
-    </div>
-  );
-}
-
-function CreateCourseDialog({
-  open,
-  onOpenChange,
-  onCreated,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onCreated: () => void;
-}) {
-  const [ownerId, setOwnerId] = useState('');
-  const [catalogs, setCatalogs] = useState<FlatCatalog[]>([]);
-  const [loadingCatalogs, setLoadingCatalogs] = useState(true);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const tree = await api.getCatalogTree();
-        if (!cancelled) setCatalogs(flattenCatalogs(tree.catalogs));
-      } catch {
-        if (!cancelled) setCatalogs([]);
-      } finally {
-        if (!cancelled) setLoadingCatalogs(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  async function handleSubmit(values: CourseFormInput) {
-    if (!ownerId.trim()) {
-      toast.error('Enter the owner account id.');
-      return;
-    }
+  async function setStatusOf(course: CourseView, next: CourseView["status"]) {
+    setBusy(true);
     try {
-      await api.admin.createCourse({
-        ownerId: ownerId.trim(),
-        title: values.title,
-        slug: values.slug,
-        description: values.description?.trim() || null,
-        priceCents: dollarsToCents(values.priceDollars ?? '0'),
-        visibility: values.visibility ?? 'public',
-        catalogIds: values.catalogIds ?? [],
-      });
-      toast.success('Course created.');
-      setOwnerId('');
-      onCreated();
+      await api.admin.updateCourse(course.id, { status: next });
+      toast.success(`${course.title} → ${next}.`);
+      await reload();
     } catch (err) {
-      toast.error(
-        err instanceof ApiError ? err.message : 'Could not create the course.',
-      );
+      toast.error(err instanceof ApiError ? err.message : "Failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(course: CourseView) {
+    setBusy(true);
+    try {
+      await api.admin.deleteCourse(course.id);
+      toast.success("Course deleted.");
+      await reload();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Delete failed.");
+    } finally {
+      setBusy(false);
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-svh overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Create course</DialogTitle>
-          <DialogDescription>
-            Creates a draft owned by any existing account.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="grid gap-4">
-          <div className="grid gap-1.5">
-            <Label htmlFor="ownerId">Owner account id</Label>
-            <Input
-              id="ownerId"
-              placeholder="UUID of the owning account"
-              value={ownerId}
-              onChange={(e) => setOwnerId(e.target.value)}
-            />
-          </div>
-          {loadingCatalogs ? (
-            <Skeleton className="h-72 w-full" />
-          ) : (
-            <CourseForm
-              catalogs={catalogs}
-              submitLabel="Create course"
-              onSubmit={handleSubmit}
-            />
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
+    <div>
+      <AdminNav />
+      <h1 className="font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-tight">
+        All courses
+      </h1>
 
-function statusBadge(status: CourseView['status']) {
-  if (status === 'published') return 'default' as const;
-  if (status === 'archived') return 'secondary' as const;
-  return 'outline' as const;
+      <div className="mt-6 flex flex-wrap gap-3">
+        <input
+          className={`${inputCls} max-w-xs`}
+          placeholder="Search…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <select
+          className={`${inputCls} w-auto`}
+          value={status}
+          onChange={(e) => {
+            setStatus(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">Any status</option>
+          <option value="draft">Draft</option>
+          <option value="published">Published</option>
+          <option value="archived">Archived</option>
+        </select>
+        <select
+          className={`${inputCls} w-auto`}
+          value={visibility}
+          onChange={(e) => {
+            setVisibility(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">Any visibility</option>
+          <option value="public">Public</option>
+          <option value="private">Private</option>
+        </select>
+      </div>
+
+      {courses === null ? (
+        <div className={`${cardCls} mt-8 h-64 animate-pulse opacity-60`} />
+      ) : courses.length === 0 ? (
+        <div className={`${cardCls} mt-8 px-8 py-12 text-center text-sm text-[var(--muted)]`}>
+          No courses match.
+        </div>
+      ) : (
+        <ul className="mt-8 space-y-3">
+          {courses.map((course) => (
+            <li
+              key={course.id}
+              className={`${cardCls} flex flex-wrap items-center justify-between gap-3 p-5`}
+            >
+              <div className="min-w-0">
+                <p className="flex flex-wrap items-center gap-2 text-sm font-bold">
+                  <span className={chipCls}>{course.status}</span>
+                  <span className={chipCls}>{course.visibility}</span>
+                  <Link
+                    href={`/courses/${course.id}`}
+                    className="truncate hover:text-[var(--accent)]"
+                  >
+                    {course.title}
+                  </Link>
+                </p>
+                <p className="mt-1 text-xs text-[var(--muted)]">
+                  {course.owner.username} · {formatPrice(course.priceCents)} ·{" "}
+                  {course.enrollmentCount} enrolled
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 text-xs">
+                {course.status !== "published" ? (
+                  <button
+                    className={btn("secondary", "px-3 py-1.5")}
+                    disabled={busy}
+                    onClick={() => void setStatusOf(course, "published")}
+                  >
+                    Publish
+                  </button>
+                ) : (
+                  <button
+                    className={btn("secondary", "px-3 py-1.5")}
+                    disabled={busy}
+                    onClick={() => void setStatusOf(course, "draft")}
+                  >
+                    Unpublish
+                  </button>
+                )}
+                <button
+                  className={btn("ghost", "px-3 py-1.5 text-red-500")}
+                  disabled={busy}
+                  onClick={() => void remove(course)}
+                >
+                  Delete
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <Pager page={page} totalPages={totalPages} onChange={setPage} />
+    </div>
+  );
 }
