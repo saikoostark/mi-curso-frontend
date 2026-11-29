@@ -3,7 +3,7 @@
 The web client for the MiCurso platform: a course marketplace and learning app with a
 creator studio, a media library and an admin back office. It is a **Next.js 16 App
 Router** app (React 19, TypeScript, Tailwind v4) that talks to the NestJS API in
-[`../mi-curso-backend`](../mi-curso-backend) over HTTP.
+[saikoostark/mi-curso-backend](https://github.com/saikoostark/mi-curso-backend) over HTTP.
 
 All application data comes from that API. This repo has **no server-side database,
 no server actions and no route handlers** — it renders, authenticates against the API
@@ -129,7 +129,7 @@ them; tests do. That keeps the components mock-free while staying testable.
 
 - **Node.js ≥ 20.9** (required by Next.js 16; developed on Node 24)
 - **npm** (the repo ships a `package-lock.json`)
-- A running **MiCurso API** — see [`../mi-curso-backend`](../mi-curso-backend)
+- A running **MiCurso API** — see [saikoostark/mi-curso-backend](https://github.com/saikoostark/mi-curso-backend)
 
 ## Install
 

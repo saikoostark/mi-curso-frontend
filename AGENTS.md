@@ -10,7 +10,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # MiCurso frontend (themed rebuild, 2026-11-25)
 
-Next.js App Router app for the MiCurso backend (`../mi-curso-backend`). Full surface on a 7-theme token system: landing + auth (incl. recovery), public browse, studio + curriculum, media library, My Learning, account (profile/password/email/sessions/wallet/purchases), admin (users/groups/courses/catalogs/audit/wallets/purchases).
+Next.js App Router app for the MiCurso backend (https://github.com/saikoostark/mi-curso-backend). Full surface on a 7-theme token system: landing + auth (incl. recovery), public browse, studio + curriculum, media library, My Learning, account (profile/password/email/sessions/wallet/purchases), admin (users/groups/courses/catalogs/audit/wallets/purchases).
 
 ## Stack
 - Next.js 16 (Turbopack, async `params`/`searchParams`), React 19, Tailwind v4, React Compiler.
