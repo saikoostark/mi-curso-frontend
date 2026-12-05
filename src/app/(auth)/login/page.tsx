@@ -3,31 +3,39 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { toast } from "sonner";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "react-hook-form";
 import { ApiError } from "@/lib/api";
 import { useSession } from "@/lib/auth/session";
-import { Field, btn, inputCls } from "@/lib/ui";
-import { cardCls } from "@/lib/ui";
+import { loginSchema, type LoginValues } from "@/lib/auth/schemas";
+import { FormAlert, FormField, PasswordField } from "@/components/form-field";
+import { btn, cardCls, inputCls } from "@/lib/ui";
 
 export default function LoginPage() {
   const { login } = useSession();
   const router = useRouter();
-  const [identifier, setIdentifier] = useState("");
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<LoginValues>({
+    resolver: zodResolver(loginSchema),
+    mode: "onTouched",
+    defaultValues: { identifier: "", password: "" },
+  });
 
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    setBusy(true);
+  async function submit(values: LoginValues) {
+    setFormError(null);
     try {
-      await login(identifier, password);
+      await login(values.identifier.trim(), values.password);
       router.replace("/");
     } catch (err) {
-      toast.error(
-        err instanceof ApiError ? err.message : "Something went wrong.",
+      setFormError(
+        err instanceof ApiError
+          ? err.message
+          : "Something went wrong. Try again.",
       );
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -39,28 +47,37 @@ export default function LoginPage() {
       <p className="mt-1 text-sm text-[var(--muted)]">
         Sign in to keep learning where you left off.
       </p>
-      <form onSubmit={submit} className="mt-6 space-y-4">
-        <Field label="Email or username">
+      <form
+        onSubmit={handleSubmit(submit)}
+        noValidate
+        className="mt-6 space-y-4"
+      >
+        {formError ? <FormAlert>{formError}</FormAlert> : null}
+        <FormField id="identifier" label="Email or username" error={errors.identifier?.message}>
           <input
-            className={inputCls}
-            value={identifier}
-            onChange={(e) => setIdentifier(e.target.value)}
-            required
+            id="identifier"
+            {...register("identifier")}
+            className={`${inputCls} aria-invalid:border-red-500/70`}
             autoComplete="username"
+            aria-invalid={errors.identifier ? true : undefined}
+            aria-describedby={
+              errors.identifier ? "identifier-error" : undefined
+            }
           />
-        </Field>
-        <Field label="Password">
-          <input
-            className={inputCls}
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            autoComplete="current-password"
-          />
-        </Field>
-        <button className={btn("primary", "w-full")} disabled={busy}>
-          {busy ? "Signing in…" : "Sign in"}
+        </FormField>
+        <PasswordField
+          id="password"
+          label="Password"
+          error={errors.password?.message}
+          field={register("password")}
+          autoComplete="current-password"
+        />
+        <button
+          className={btn("primary", "w-full")}
+          disabled={isSubmitting}
+          aria-busy={isSubmitting}
+        >
+          {isSubmitting ? "Signing in…" : "Sign in"}
         </button>
       </form>
       <div className="mt-6 space-y-1.5 text-sm text-[var(--muted)]">

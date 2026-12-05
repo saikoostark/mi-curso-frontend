@@ -3,48 +3,60 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "react-hook-form";
 import { toast } from "sonner";
-import { ApiError } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import { useSession } from "@/lib/auth/session";
-import { Field, btn, cardCls, inputCls } from "@/lib/ui";
+import {
+  passwordMinLength,
+  registerSchema,
+  type RegisterValues,
+} from "@/lib/auth/schemas";
+import { FormAlert, FormField, PasswordField } from "@/components/form-field";
+import { btn, cardCls, inputCls } from "@/lib/ui";
 
 export default function RegisterPage() {
   const { login } = useSession();
   const router = useRouter();
-  const [form, setForm] = useState({
-    email: "",
-    username: "",
-    password: "",
-    passwordConfirm: "",
+  const [formError, setFormError] = useState<string | null>(null);
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<RegisterValues>({
+    resolver: zodResolver(registerSchema),
+    mode: "onTouched",
+    defaultValues: {
+      email: "",
+      username: "",
+      password: "",
+      passwordConfirm: "",
+    },
   });
-  const [busy, setBusy] = useState(false);
 
-  const set = (key: keyof typeof form) => (value: string) =>
-    setForm((f) => ({ ...f, [key]: value }));
-
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    if (form.password !== form.passwordConfirm) {
-      toast.error("Passwords do not match.");
-      return;
-    }
-    setBusy(true);
+  async function submit(values: RegisterValues) {
+    setFormError(null);
+    const email = values.email.trim().toLowerCase();
+    const username = values.username.trim().toLowerCase();
     try {
-      const { api } = await import("@/lib/api");
-      await api.register(form);
+      await api.register({
+        email,
+        username,
+        password: values.password,
+        passwordConfirm: values.passwordConfirm,
+      });
       toast.success("Account created — check your inbox to verify your email.");
       try {
-        await login(form.email, form.password);
+        await login(email, values.password);
         router.replace("/");
       } catch {
         router.replace("/login");
       }
     } catch (err) {
-      toast.error(
+      setFormError(
         err instanceof ApiError ? err.message : "Registration failed.",
       );
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -56,49 +68,64 @@ export default function RegisterPage() {
       <p className="mt-1 text-sm text-[var(--muted)]">
         One account to learn, publish and pay — no gatekeeper.
       </p>
-      <form onSubmit={submit} className="mt-6 space-y-4">
-        <Field label="Email">
+      <form
+        onSubmit={handleSubmit(submit)}
+        noValidate
+        className="mt-6 space-y-4"
+      >
+        {formError ? <FormAlert>{formError}</FormAlert> : null}
+        <FormField id="email" label="Email" error={errors.email?.message}>
           <input
-            className={inputCls}
+            id="email"
+            {...register("email")}
             type="email"
-            value={form.email}
-            onChange={(e) => set("email")(e.target.value)}
-            required
+            inputMode="email"
+            className={`${inputCls} aria-invalid:border-red-500/70`}
             autoComplete="email"
+            aria-invalid={errors.email ? true : undefined}
+            aria-describedby={errors.email ? "email-error" : undefined}
           />
-        </Field>
-        <Field label="Username">
+        </FormField>
+        <FormField
+          id="username"
+          label="Username"
+          error={errors.username?.message}
+          hint="This is how you sign in and how your courses are credited."
+        >
           <input
-            className={inputCls}
-            value={form.username}
-            onChange={(e) => set("username")(e.target.value)}
-            required
-            minLength={3}
+            id="username"
+            {...register("username")}
+            className={`${inputCls} aria-invalid:border-red-500/70`}
             autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            aria-invalid={errors.username ? true : undefined}
+            aria-describedby={
+              errors.username ? "username-error" : "username-hint"
+            }
           />
-        </Field>
-        <Field label="Password">
-          <input
-            className={inputCls}
-            type="password"
-            value={form.password}
-            onChange={(e) => set("password")(e.target.value)}
-            required
-            autoComplete="new-password"
-          />
-        </Field>
-        <Field label="Confirm password">
-          <input
-            className={inputCls}
-            type="password"
-            value={form.passwordConfirm}
-            onChange={(e) => set("passwordConfirm")(e.target.value)}
-            required
-            autoComplete="new-password"
-          />
-        </Field>
-        <button className={btn("primary", "w-full")} disabled={busy}>
-          {busy ? "Creating…" : "Create account"}
+        </FormField>
+        <PasswordField
+          id="password"
+          label="Password"
+          error={errors.password?.message}
+          hint={`At least ${passwordMinLength} characters.`}
+          field={register("password")}
+          autoComplete="new-password"
+        />
+        <PasswordField
+          id="passwordConfirm"
+          label="Confirm password"
+          error={errors.passwordConfirm?.message}
+          field={register("passwordConfirm")}
+          autoComplete="new-password"
+        />
+        <button
+          className={btn("primary", "w-full")}
+          disabled={isSubmitting}
+          aria-busy={isSubmitting}
+        >
+          {isSubmitting ? "Creating…" : "Create account"}
         </button>
       </form>
       <p className="mt-6 text-sm text-[var(--muted)]">

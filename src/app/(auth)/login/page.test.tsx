@@ -124,10 +124,32 @@ describe('login page', () => {
 
     await fillAndSubmit('ada', 'wrong');
 
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith('Invalid email or password.'),
-    );
+    expect(
+      await screen.findByRole('alert'),
+    ).toHaveTextContent('Invalid email or password.');
     expect(replace).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+  });
+
+  it('validates inline instead of relying on native browser bubbles', async () => {
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/auth/refresh')) return NO_SESSION;
+      throw new Error(`unexpected request: ${url}`);
+    });
+
+    renderLogin();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+
+    const browser = userEvent.setup();
+    await browser.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(
+      await screen.findByText('Enter your email or username.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Enter your password.')).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).endsWith('/auth/login')),
+    ).toBe(false);
   });
 });
