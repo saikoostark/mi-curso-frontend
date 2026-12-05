@@ -3,13 +3,12 @@ import { getLandingData, priceLabel } from "@/lib/landing-data";
 import { ThemeSwitcher } from "@/components/theme-switcher";
 
 /**
- * Production landing page, fully theme-driven: every color and display font
- * comes from the CSS variables of the active `data-theme` (vibrant,
- * vibrant-dark, midnight, aurora, aurora-dark, neon, neon-dark — see
- * globals.css). The ThemeSwitcher in the nav is the setting.
+ * Public landing page. Every course, field and number on it is read from the
+ * public API, and every link leads to a page an anonymous visitor can open.
  */
 export default async function Landing() {
-  const { courses, categories } = await getLandingData();
+  const { courses, categories, stats } = await getLandingData();
+  const number = new Intl.NumberFormat("en-US");
 
   return (
     <div className="min-h-svh bg-[var(--bg)] text-[var(--text)]">
@@ -25,33 +24,30 @@ export default async function Landing() {
             </span>
           </Link>
           <nav className="hidden items-center gap-7 text-sm font-semibold text-[var(--muted)] md:flex">
-            <a className="hover:text-[var(--accent)]" href="#courses">
+            <Link className="hover:text-[var(--accent)]" href="/courses">
               Courses
-            </a>
-            <a className="hover:text-[var(--accent)]" href="#categories">
+            </Link>
+            <Link className="hover:text-[var(--accent)]" href="/catalogs">
               Fields
-            </a>
+            </Link>
             <a className="hover:text-[var(--accent)]" href="#how">
               How it works
-            </a>
-            <a className="hover:text-[var(--accent)]" href="#teach">
-              Teach
             </a>
           </nav>
           <div className="flex items-center gap-3">
             <ThemeSwitcher />
-            <a
+            <Link
               href="/login"
               className="hidden text-sm font-semibold text-[var(--muted)] hover:text-[var(--text)] sm:block"
             >
               Sign in
-            </a>
-            <a
+            </Link>
+            <Link
               href="/register"
               className="rounded-full bg-[var(--accent)] px-5 py-2 text-sm font-bold text-[var(--on-accent)] shadow-lg shadow-[var(--glow-a)] transition hover:brightness-110"
             >
               Get started
-            </a>
+            </Link>
           </div>
         </div>
       </header>
@@ -69,129 +65,183 @@ export default async function Landing() {
           style={{ background: "var(--glow-b)" }}
         />
         <div className="relative mx-auto max-w-6xl px-6 pt-20 pb-16 text-center">
-          <span className="inline-flex items-center gap-2 rounded-full border border-[var(--line)] bg-[var(--card)] px-4 py-1.5 text-xs font-bold text-[var(--muted)]">
-            <span className="size-1.5 rounded-full bg-[var(--accent)]" />
-            Seven switchable themes · one live catalogue
-          </span>
-          <h1 className="mx-auto mt-6 max-w-3xl font-[family-name:var(--font-display)] text-5xl leading-[1.05] font-extrabold tracking-tight sm:text-6xl">
-            Learn what you love,{" "}
+          <h1 className="mx-auto max-w-3xl font-[family-name:var(--font-display)] text-5xl leading-[1.05] font-extrabold tracking-tight sm:text-6xl">
+            Learn the skills you{" "}
             <span className="bg-gradient-to-r from-[var(--accent)] to-[var(--accent-2)] bg-clip-text text-transparent">
-              in the look you choose
+              actually ship
             </span>
           </h1>
           <p className="mx-auto mt-5 max-w-xl text-lg leading-relaxed text-[var(--muted)]">
-            Courses built by people who ship — honest prices, your languages,
-            and an interface that adapts to you, not the other way around.
+            Browse every published course before you sign up: read the
+            curriculum, compare prices, filter by field — then pay once from
+            your wallet and keep it.
           </p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
-            <a
-              href="#courses"
+            <Link
+              href="/courses"
               className="rounded-full bg-gradient-to-r from-[var(--accent)] to-[var(--accent-2)] px-8 py-3.5 text-sm font-bold text-[var(--on-accent)] shadow-xl shadow-[var(--glow-a)] transition hover:brightness-110"
             >
-              Explore courses
-            </a>
-            <a
-              href="#how"
+              Explore the catalogue
+            </Link>
+            <Link
+              href="/catalogs"
               className="rounded-full border border-[var(--line)] px-8 py-3 text-sm font-bold text-[var(--text)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
             >
-              See how it works
-            </a>
+              Browse fields
+            </Link>
           </div>
-          <div className="mt-10 flex items-center justify-center gap-3 text-sm font-semibold text-[var(--muted)]">
-            <span className="flex -space-x-2">
-              {[
-                "bg-amber-400",
-                "bg-rose-400",
-                "bg-sky-400",
-                "bg-emerald-400",
-              ].map((color) => (
-                <span
-                  key={color}
-                  className={`size-7 rounded-full ring-2 ring-[var(--bg)] ${color}`}
-                />
-              ))}
-            </span>
-            12,480 learners joined this month
-          </div>
+          {stats.courses > 0 ? (
+            <dl className="mt-10 flex flex-wrap items-center justify-center gap-x-10 gap-y-3 text-sm font-semibold text-[var(--muted)]">
+              <div className="flex items-baseline gap-2">
+                <dt className="order-2">published courses</dt>
+                <dd className="order-1 font-[family-name:var(--font-display)] text-xl font-extrabold text-[var(--text)]">
+                  {number.format(stats.courses)}
+                </dd>
+              </div>
+              <div className="flex items-baseline gap-2">
+                <dt className="order-2">instructors</dt>
+                <dd className="order-1 font-[family-name:var(--font-display)] text-xl font-extrabold text-[var(--text)]">
+                  {number.format(stats.instructors)}
+                </dd>
+              </div>
+              <div className="flex items-baseline gap-2">
+                <dt className="order-2">enrollments</dt>
+                <dd className="order-1 font-[family-name:var(--font-display)] text-xl font-extrabold text-[var(--text)]">
+                  {number.format(stats.enrollments)}
+                </dd>
+              </div>
+            </dl>
+          ) : null}
         </div>
       </section>
 
       {/* Trending courses */}
       <section id="courses" className="mx-auto max-w-6xl px-6 py-16">
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <h2 className="font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-tight">
-            Trending right now
-          </h2>
-          <a
-            href="#"
+          <div>
+            <h2 className="font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-tight">
+              Trending right now
+            </h2>
+            <p className="mt-1 text-sm text-[var(--muted)]">
+              The most-enrolled published courses on the platform.
+            </p>
+          </div>
+          <Link
+            href="/courses"
             className="rounded-full border border-[var(--line)] px-5 py-2 text-sm font-bold text-[var(--muted)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
           >
             View all →
-          </a>
+          </Link>
         </div>
-        <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {courses.map((course) => (
-            <article
-              key={course.id}
-              className="group overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--card)] backdrop-blur transition hover:-translate-y-1 hover:border-[var(--accent)]/50 hover:shadow-xl hover:shadow-[var(--glow-a)]"
+
+        {courses.length === 0 ? (
+          <div className="mt-8 rounded-2xl border border-[var(--line)] bg-[var(--card)] px-8 py-14 text-center">
+            <p className="font-[family-name:var(--font-display)] text-lg font-bold">
+              The catalogue is just opening
+            </p>
+            <p className="mx-auto mt-2 max-w-md text-sm text-[var(--muted)]">
+              No course has been published yet. Every account can publish one
+              from the studio, and the first course will show up here.
+            </p>
+            <Link
+              href="/register"
+              className="mt-6 inline-block rounded-full bg-[var(--accent)] px-6 py-2.5 text-sm font-bold text-[var(--on-accent)]"
             >
-              <div
-                className="relative h-32"
-                style={{
-                  background:
-                    "linear-gradient(135deg, var(--accent), var(--accent-2))",
-                }}
+              Create an account
+            </Link>
+          </div>
+        ) : (
+          <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {courses.map((course) => (
+              <Link
+                key={course.id}
+                href={`/courses/${course.id}`}
+                className="group flex flex-col overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--card)] backdrop-blur transition hover:-translate-y-1 hover:border-[var(--accent)]/50 hover:shadow-xl hover:shadow-[var(--glow-a)]"
               >
-                <span className="absolute top-3 left-3 rounded-full bg-black/25 px-3 py-1 text-xs font-bold text-white backdrop-blur">
-                  {course.level}
-                </span>
-                <span className="absolute right-3 bottom-3 rounded-full bg-black/25 px-3 py-1 text-xs font-bold text-white backdrop-blur">
-                  {course.hours} h
-                </span>
-              </div>
-              <div className="p-5">
-                <h3 className="font-[family-name:var(--font-display)] text-lg leading-snug font-bold group-hover:text-[var(--accent)]">
-                  {course.title}
-                </h3>
-                <p className="mt-1 line-clamp-2 text-sm leading-relaxed text-[var(--muted)]">
-                  {course.blurb}
-                </p>
-                <div className="mt-4 flex items-center justify-between">
-                  <span className="text-sm font-semibold text-[var(--muted)]">
-                    {course.author}
+                <div
+                  className={`relative h-32 bg-gradient-to-br ${course.gradient}`}
+                >
+                  <span className="absolute top-3 left-3 rounded-full bg-black/25 px-3 py-1 text-xs font-bold text-white backdrop-blur">
+                    {course.level}
                   </span>
-                  <span className="rounded-full border border-[var(--line)] px-3 py-1 text-sm font-extrabold text-[var(--accent)]">
+                  <span className="absolute right-3 bottom-3 rounded-full bg-black/25 px-3 py-1 text-xs font-bold text-white backdrop-blur">
                     {priceLabel(course.priceCents)}
                   </span>
                 </div>
-              </div>
-            </article>
-          ))}
-        </div>
+                <div className="flex flex-1 flex-col p-5">
+                  <h3 className="font-[family-name:var(--font-display)] text-lg leading-snug font-bold group-hover:text-[var(--accent)]">
+                    {course.title}
+                  </h3>
+                  <p className="mt-1 line-clamp-2 flex-1 text-sm leading-relaxed text-[var(--muted)]">
+                    {course.blurb}
+                  </p>
+                  <div className="mt-4 flex items-center justify-between gap-3 text-sm">
+                    <span className="flex min-w-0 items-center gap-2 font-semibold text-[var(--muted)]">
+                      {course.authorAvatar ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={course.authorAvatar}
+                          alt=""
+                          className="size-6 rounded-full object-cover"
+                        />
+                      ) : (
+                        <span className="grid size-6 place-items-center rounded-full bg-[var(--accent)]/15 text-xs font-bold text-[var(--accent)]">
+                          {course.author.slice(0, 1).toUpperCase()}
+                        </span>
+                      )}
+                      <span className="truncate">{course.author}</span>
+                    </span>
+                    <span className="shrink-0 text-xs font-semibold text-[var(--muted)]">
+                      {course.lessons > 0
+                        ? `${course.lessons} lessons`
+                        : `${course.enrollmentCount} enrolled`}
+                    </span>
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Categories */}
-      <section
-        id="categories"
-        className="border-y border-[var(--line)] bg-[var(--bg-band)]"
-      >
-        <div className="mx-auto max-w-6xl px-6 py-16">
-          <h2 className="text-center font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-tight">
-            What do you want to master?
-          </h2>
-          <div className="mt-8 flex flex-wrap justify-center gap-3">
-            {categories.map((category) => (
-              <a
-                key={category.name}
-                href="#"
-                className="rounded-full border border-[var(--line)] bg-[var(--card)] px-6 py-3 text-sm font-bold text-[var(--text)] transition hover:-translate-y-0.5 hover:border-[var(--accent)] hover:text-[var(--accent)]"
+      {categories.length > 0 ? (
+        <section
+          id="categories"
+          className="border-y border-[var(--line)] bg-[var(--bg-band)]"
+        >
+          <div className="mx-auto max-w-6xl px-6 py-16">
+            <h2 className="text-center font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-tight">
+              What do you want to master?
+            </h2>
+            <p className="mx-auto mt-2 max-w-lg text-center text-sm text-[var(--muted)]">
+              Each field opens the catalogue filtered to its courses.
+            </p>
+            <div className="mt-8 flex flex-wrap justify-center gap-3">
+              {categories.map((category) => (
+                <Link
+                  key={category.id}
+                  href={`/courses?catalogId=${category.id}`}
+                  className="flex items-center gap-2 rounded-full border border-[var(--line)] bg-[var(--card)] px-6 py-3 text-sm font-bold text-[var(--text)] transition hover:-translate-y-0.5 hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                >
+                  {category.name}
+                  <span className="rounded-full bg-[var(--accent)]/15 px-2 py-0.5 text-xs font-bold text-[var(--accent)]">
+                    {category.courses}
+                  </span>
+                </Link>
+              ))}
+            </div>
+            <p className="mt-6 text-center text-sm">
+              <Link
+                href="/catalogs"
+                className="font-bold text-[var(--accent)] hover:underline"
               >
-                {category.name}
-              </a>
-            ))}
+                See every field →
+              </Link>
+            </p>
           </div>
-        </div>
-      </section>
+        </section>
+      ) : null}
 
       {/* How it works */}
       <section id="how" className="mx-auto max-w-6xl px-6 py-20">
@@ -201,16 +251,16 @@ export default async function Landing() {
         <div className="mt-10 grid gap-6 md:grid-cols-3">
           {[
             [
-              "Pick a track",
-              "Every course is a path with a destination — ship a real project by the end.",
+              "Browse before you commit",
+              "Every published course is public: read the outline, check the price and filter by field without an account.",
             ],
             [
-              "Learn in your language",
-              "Arabic, Spanish, English subtitles on everything, with one consistent voice.",
+              "Pay once, from your wallet",
+              "No subscription. Top up your wallet, buy the course outright, and a refund lands back on the same balance.",
             ],
             [
-              "Keep it forever",
-              "One honest price from your wallet. Updates and corrections land on your shelf automatically.",
+              "Keep it for good",
+              "Purchased courses live in My Learning, with new lessons and corrections showing up on your shelf.",
             ],
           ].map(([title, body], i) => (
             <div
@@ -229,31 +279,14 @@ export default async function Landing() {
             </div>
           ))}
         </div>
-      </section>
-
-      {/* Teach CTA */}
-      <section id="teach" className="mx-auto max-w-6xl px-6 pb-24">
-        <div
-          className="rounded-[2rem] px-10 py-14 text-center text-[var(--on-accent)]"
-          style={{
-            background:
-              "linear-gradient(120deg, var(--accent), var(--accent-2))",
-          }}
-        >
-          <h2 className="mx-auto max-w-xl font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-tight sm:text-4xl">
-            Turn what you know into your first course
-          </h2>
-          <p className="mx-auto mt-3 max-w-md text-sm opacity-85">
-            The studio is open to every account — no application, no
-            gatekeeper. Keep 100% of what you teach.
-          </p>
-          <a
-            href="#"
-            className="mt-8 inline-block rounded-full bg-[var(--bg)] px-8 py-3.5 text-sm font-extrabold text-[var(--text)] shadow-xl transition hover:scale-[1.03]"
+        <p className="mt-10 text-center">
+          <Link
+            href="/courses"
+            className="inline-block rounded-full bg-[var(--accent)] px-8 py-3.5 text-sm font-bold text-[var(--on-accent)] shadow-lg shadow-[var(--glow-a)] transition hover:brightness-110"
           >
-            Become an instructor
-          </a>
-        </div>
+            Start with the catalogue
+          </Link>
+        </p>
       </section>
 
       {/* Footer */}
@@ -262,21 +295,21 @@ export default async function Landing() {
           <span className="font-[family-name:var(--font-display)] text-base font-bold text-[var(--text)]">
             MiCurso
           </span>
-          <div className="flex gap-6">
-            <a href="#" className="hover:text-[var(--accent)]">
+          <nav className="flex flex-wrap gap-6">
+            <Link href="/courses" className="hover:text-[var(--accent)]">
               Catalogue
+            </Link>
+            <Link href="/catalogs" className="hover:text-[var(--accent)]">
+              Fields of study
+            </Link>
+            <a href="#how" className="hover:text-[var(--accent)]">
+              How it works
             </a>
-            <a href="#" className="hover:text-[var(--accent)]">
-              Instructors
-            </a>
-            <a href="#" className="hover:text-[var(--accent)]">
-              Help
-            </a>
-            <a href="/designs" className="hover:text-[var(--accent)]">
+            <Link href="/designs" className="hover:text-[var(--accent)]">
               Design drafts
-            </a>
-          </div>
-          <span>© 2026 — themed landing v1</span>
+            </Link>
+          </nav>
+          <span>© 2026 MiCurso</span>
         </div>
       </footer>
     </div>

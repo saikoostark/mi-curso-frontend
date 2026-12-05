@@ -6,7 +6,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "MiCurso — learn what you love",
   description:
-    "Courses in your language, taught by people who ship. Seven switchable themes.",
+    "Browse published courses, compare prices and learn from people who ship.",
 };
 
 export default function RootLayout({
