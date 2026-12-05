@@ -9,7 +9,13 @@ import {
   useRef,
   useState,
 } from 'react';
-import { api, refreshSession, setAccessToken } from '../api';
+import {
+  api,
+  getAccessToken,
+  isAccessTokenFresh,
+  refreshSession,
+  setAccessToken,
+} from '../api';
 import type { UserView } from '../types';
 
 type SessionStatus = 'loading' | 'authenticated' | 'unauthenticated';
@@ -36,7 +42,21 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     startedRef.current = true;
 
     (async () => {
+      const stored = getAccessToken();
       try {
+        // A stored token that has not expired yet is reused as-is, so a reload
+        // with a healthy session costs one /auth/me call and no token rotation.
+        // If the server has revoked it anyway, /auth/me 401s and `request()`
+        // refreshes once before failing.
+        if (isAccessTokenFresh(stored)) {
+          const current = await api.me();
+          setUser(current);
+          setStatus('authenticated');
+          return;
+        }
+
+        // No token, an expired token, or an opaque one: the httpOnly refresh
+        // cookie is the only remaining way to prove the session.
         const session = await refreshSession();
         setUser(session.user);
         setStatus('authenticated');

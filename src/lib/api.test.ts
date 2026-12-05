@@ -3,6 +3,7 @@ import {
   ApiError,
   api,
   getAccessToken,
+  isAccessTokenFresh,
   request,
   setAccessToken,
 } from './api';
@@ -104,6 +105,56 @@ describe('request', () => {
 
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({ status: 0, code: 'network_error' });
+  });
+});
+
+describe('access token persistence', () => {
+  it('stores the token in localStorage and clears it on logout', () => {
+    setAccessToken('persisted');
+
+    expect(window.localStorage.getItem('micurso-access-token')).toBe('persisted');
+
+    setAccessToken(null);
+
+    expect(window.localStorage.getItem('micurso-access-token')).toBeNull();
+  });
+
+  it('rehydrates a stored token when the module first loads', async () => {
+    window.localStorage.setItem('micurso-access-token', 'from-storage');
+    vi.resetModules();
+
+    const fresh = await import('./api');
+
+    expect(fresh.getAccessToken()).toBe('from-storage');
+    window.localStorage.clear();
+  });
+});
+
+describe('isAccessTokenFresh', () => {
+  function jwt(payload: object): string {
+    const encode = (value: object): string =>
+      Buffer.from(JSON.stringify(value)).toString('base64url');
+    return `${encode({ alg: 'HS256' })}.${encode(payload)}.signature`;
+  }
+
+  it('accepts a token expiring in the future', () => {
+    const exp = Math.floor(Date.now() / 1000) + 900;
+
+    expect(isAccessTokenFresh(jwt({ exp }))).toBe(true);
+  });
+
+  it('rejects expired, malformed and missing tokens', () => {
+    const exp = Math.floor(Date.now() / 1000) - 5;
+
+    expect(isAccessTokenFresh(jwt({ exp }))).toBe(false);
+    expect(isAccessTokenFresh('opaque-token')).toBe(false);
+    expect(isAccessTokenFresh(null)).toBe(false);
+  });
+
+  it('rejects a token inside the expiry skew window', () => {
+    const exp = Math.floor(Date.now() / 1000) + 10;
+
+    expect(isAccessTokenFresh(jwt({ exp }), 30)).toBe(false);
   });
 });
 

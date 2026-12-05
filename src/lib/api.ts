@@ -52,14 +52,72 @@ export function idempotencyKey(): string {
   return crypto.randomUUID();
 }
 
-let accessToken: string | null = null;
+/** `localStorage` key holding the access token across page loads. */
+const ACCESS_TOKEN_STORAGE_KEY = 'micurso-access-token';
+
+function readStoredToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(ACCESS_TOKEN_STORAGE_KEY);
+  } catch {
+    // Storage can be unavailable (private mode, disabled cookies, quota).
+    return null;
+  }
+}
+
+function writeStoredToken(token: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (token) window.localStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, token);
+    else window.localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
+  } catch {
+    // Non-fatal: the in-memory token still serves this page's lifetime.
+  }
+}
+
+// Survives client-side navigation and page reloads; rehydrated on first load.
+let accessToken: string | null = readStoredToken();
 
 export function setAccessToken(token: string | null): void {
   accessToken = token;
+  writeStoredToken(token);
 }
 
 export function getAccessToken(): string | null {
   return accessToken;
+}
+
+function decodeJwtPayload(token: string): Record<string, unknown> | null {
+  const part = token.split('.')[1];
+  if (!part || typeof atob !== 'function') return null;
+  try {
+    const base64 = part.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(
+      base64.length + ((4 - (base64.length % 4)) % 4),
+      '=',
+    );
+    const payload: unknown = JSON.parse(atob(padded));
+    return payload !== null && typeof payload === 'object'
+      ? (payload as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * True when the token is a JWT whose `exp` is still far enough in the future.
+ * Used at bootstrap to decide whether a stored token can be reused as-is.
+ * Opaque or malformed tokens report `false`, so the caller refreshes instead.
+ */
+export function isAccessTokenFresh(
+  token: string | null,
+  skewSeconds = 30,
+): boolean {
+  if (!token) return false;
+  const exp = decodeJwtPayload(token)?.exp;
+  if (typeof exp !== 'number' || !Number.isFinite(exp)) return false;
+  return exp * 1000 - skewSeconds * 1000 > Date.now();
 }
 
 export class ApiError extends Error {
