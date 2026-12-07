@@ -13,6 +13,7 @@ import { Dialog } from "@/components/dialog";
 import { Pager } from "@/components/pager";
 import { btn, cardCls, inputCls } from "@/lib/ui";
 import { Field } from "@/lib/ui";
+import { reportApiError, type FieldErrors } from "@/lib/form-errors";
 import { dollarsToCentsString, formatUsdCents } from "@/lib/wallet";
 
 export default function AdminWalletsPage() {
@@ -264,6 +265,7 @@ function FundDialog({
   const [target, setTarget] = useState<UserView | null>(null);
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("Manual credit");
+  const [errors, setErrors] = useState<FieldErrors>({});
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -308,7 +310,9 @@ function FundDialog({
       onCredited();
       onClose();
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Credit failed.");
+      setErrors(
+        reportApiError(err, "Credit failed.", { amountCents: "amount" }),
+      );
     } finally {
       setBusy(false);
     }
@@ -324,20 +328,26 @@ function FundDialog({
               {target.username} ({target.email})
             </span>
           </p>
-          <Field label="Amount (USD)">
+          <Field label="Amount (USD)" error={errors.amount}>
             <input
               className={inputCls}
               value={amount}
-              onChange={(e) => setAmount(e.target.value)}
+              onChange={(e) => {
+                setAmount(e.target.value);
+                setErrors((prev) => ({ ...prev, amount: "" }));
+              }}
               placeholder="25.00"
               required
             />
           </Field>
-          <Field label="Reason (journal description)">
+          <Field label="Reason (journal description)" error={errors.reason}>
             <input
               className={inputCls}
               value={reason}
-              onChange={(e) => setReason(e.target.value)}
+              onChange={(e) => {
+                setReason(e.target.value);
+                setErrors((prev) => ({ ...prev, reason: "" }));
+              }}
               required
             />
           </Field>

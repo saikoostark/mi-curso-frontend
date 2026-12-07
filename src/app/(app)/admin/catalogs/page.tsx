@@ -9,6 +9,7 @@ import { Dialog } from "@/components/dialog";
 import { btn, cardCls, chipCls, inputCls } from "@/lib/ui";
 import { Field } from "@/lib/ui";
 import { slugify } from "@/components/course-fields";
+import { reportApiError, type FieldErrors } from "@/lib/form-errors";
 
 interface Draft {
   id: string | null;
@@ -23,7 +24,13 @@ const NEW_DRAFT: Draft = { id: null, name: "", slug: "", description: "", parent
 export default function AdminCatalogsPage() {
   const [catalogs, setCatalogs] = useState<AdminCatalogView[] | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [errors, setErrors] = useState<FieldErrors>({});
   const [busy, setBusy] = useState(false);
+
+  function updateDraft(patch: Partial<Draft>) {
+    setDraft((current) => (current ? { ...current, ...patch } : current));
+    setErrors({});
+  }
 
   async function load() {
     try {
@@ -82,9 +89,10 @@ export default function AdminCatalogsPage() {
         toast.success("Catalog created.");
       }
       setDraft(null);
+      setErrors({});
       await load();
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Save failed.");
+      setErrors(reportApiError(err, "Save failed."));
     } finally {
       setBusy(false);
     }
@@ -122,7 +130,13 @@ export default function AdminCatalogsPage() {
         <h1 className="font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-tight">
           Catalogs
         </h1>
-        <button className={btn("primary")} onClick={() => setDraft(NEW_DRAFT)}>
+        <button
+          className={btn("primary")}
+          onClick={() => {
+            setDraft(NEW_DRAFT);
+            setErrors({});
+          }}
+        >
           Create catalog
         </button>
       </div>
@@ -160,15 +174,16 @@ export default function AdminCatalogsPage() {
               <div className="flex gap-2 text-xs">
                 <button
                   className={btn("secondary", "px-3 py-1.5")}
-                  onClick={() =>
+                  onClick={() => {
+                    setErrors({});
                     setDraft({
                       id: catalog.id,
                       name: catalog.name,
                       slug: catalog.slug,
                       description: catalog.description ?? "",
                       parentId: catalog.parentId ?? "",
-                    })
-                  }
+                    });
+                  }}
                 >
                   Edit
                 </button>
@@ -192,13 +207,12 @@ export default function AdminCatalogsPage() {
       >
         {draft ? (
           <form onSubmit={save} className="space-y-4">
-            <Field label="Name">
+            <Field label="Name" error={errors.name}>
               <input
                 className={inputCls}
                 value={draft.name}
                 onChange={(e) =>
-                  setDraft({
-                    ...draft,
+                  updateDraft({
                     name: e.target.value,
                     slug: draft.id ? draft.slug : slugify(e.target.value),
                   })
@@ -206,31 +220,28 @@ export default function AdminCatalogsPage() {
                 required
               />
             </Field>
-            <Field label="Slug">
+            <Field label="Slug" error={errors.slug}>
               <input
                 className={inputCls}
                 value={draft.slug}
-                onChange={(e) => setDraft({ ...draft, slug: e.target.value })}
+                onChange={(e) => updateDraft({ slug: e.target.value })}
                 required
                 pattern="[a-z0-9-]+"
+                aria-invalid={errors.slug ? true : undefined}
               />
             </Field>
-            <Field label="Description">
+            <Field label="Description" error={errors.description}>
               <input
                 className={inputCls}
                 value={draft.description}
-                onChange={(e) =>
-                  setDraft({ ...draft, description: e.target.value })
-                }
+                onChange={(e) => updateDraft({ description: e.target.value })}
               />
             </Field>
-            <Field label="Parent (optional)">
+            <Field label="Parent (optional)" error={errors.parentId}>
               <select
                 className={inputCls}
                 value={draft.parentId}
-                onChange={(e) =>
-                  setDraft({ ...draft, parentId: e.target.value })
-                }
+                onChange={(e) => updateDraft({ parentId: e.target.value })}
               >
                 <option value="">— top level —</option>
                 {(catalogs ?? [])

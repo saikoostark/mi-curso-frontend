@@ -4,12 +4,14 @@ import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ApiError, api } from "@/lib/api";
+import { reportApiError, type FieldErrors } from "@/lib/form-errors";
 import { Field, btn, cardCls, inputCls } from "@/lib/ui";
 
 export function RecoverAccountForm({ token }: { token: string | null }) {
   const [email, setEmail] = useState("");
   const [requested, setRequested] = useState(false);
   const [approved, setApproved] = useState(false);
+  const [errors, setErrors] = useState<FieldErrors>({});
   const [busy, setBusy] = useState(false);
 
   async function requestRecovery(event: React.FormEvent) {
@@ -19,9 +21,7 @@ export function RecoverAccountForm({ token }: { token: string | null }) {
       await api.recoverAccount(email);
       setRequested(true);
     } catch (err) {
-      toast.error(
-        err instanceof ApiError ? err.message : "Could not process request.",
-      );
+      setErrors(reportApiError(err, "Could not process request."));
     } finally {
       setBusy(false);
     }
@@ -80,12 +80,15 @@ export function RecoverAccountForm({ token }: { token: string | null }) {
             Deleted your account? You can bring it back yourself — enter the
             email it was registered with.
           </p>
-          <Field label="Email of the deleted account">
+          <Field label="Email of the deleted account" error={errors.email}>
             <input
               className={inputCls}
               type="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                setErrors((prev) => ({ ...prev, email: "" }));
+              }}
               required
             />
           </Field>

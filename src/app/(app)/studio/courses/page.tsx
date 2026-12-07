@@ -121,7 +121,16 @@ export default function StudioCoursesPage() {
               key={course.id}
               className={`${cardCls} flex flex-wrap items-center justify-between gap-4 p-5`}
             >
-              <div className="min-w-0">
+              <div className="flex min-w-0 items-center gap-3">
+                {course.coverImageUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={course.coverImageUrl}
+                    alt=""
+                    className="h-12 w-20 shrink-0 rounded-lg border border-[var(--line)] object-cover"
+                  />
+                ) : null}
+                <div className="min-w-0">
                 <p className="flex items-center gap-2">
                   <span
                     className={`${chipCls} ${STATUS_STYLE[course.status] ?? ""}`}
@@ -139,6 +148,7 @@ export default function StudioCoursesPage() {
                   {formatPrice(course.priceCents)} · {course.visibility} ·{" "}
                   {course.enrollmentCount} enrolled
                 </p>
+                </div>
               </div>
               <div className="flex gap-2">
                 <Link

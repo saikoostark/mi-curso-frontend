@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ApiError, api } from "@/lib/api";
+import { reportApiError, type FieldErrors } from "@/lib/form-errors";
 import type { PendingEmailChange } from "@/lib/types";
 import { useSession } from "@/lib/auth/session";
 import { Field, btn, cardCls, inputCls } from "@/lib/ui";
@@ -12,6 +13,7 @@ export default function EmailPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [pending, setPending] = useState<PendingEmailChange | null>(null);
+  const [errors, setErrors] = useState<FieldErrors>({});
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -42,7 +44,7 @@ export default function EmailPage() {
       const fresh = await api.getPendingEmail().catch(() => null);
       setPending(fresh);
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Request failed.");
+      setErrors(reportApiError(err, "Request failed."));
     } finally {
       setBusy(false);
     }
@@ -90,21 +92,27 @@ export default function EmailPage() {
         </div>
       ) : (
         <form onSubmit={requestChange} className={`${cardCls} mt-8 space-y-4 p-8`}>
-          <Field label="New email">
+          <Field label="New email" error={errors.email}>
             <input
               className={inputCls}
               type="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                setErrors((prev) => ({ ...prev, email: "" }));
+              }}
               required
             />
           </Field>
-          <Field label="Your password, to confirm">
+          <Field label="Your password, to confirm" error={errors.password}>
             <input
               className={inputCls}
               type="password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setErrors((prev) => ({ ...prev, password: "" }));
+              }}
               required
               autoComplete="current-password"
             />

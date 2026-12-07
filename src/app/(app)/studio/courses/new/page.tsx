@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
-import { ApiError, api } from "@/lib/api";
+import { api } from "@/lib/api";
+import { reportApiError, type FieldErrors } from "@/lib/form-errors";
 import {
   CourseFields,
   EMPTY_COURSE,
@@ -15,7 +16,15 @@ import { btn, cardCls } from "@/lib/ui";
 export default function NewCoursePage() {
   const router = useRouter();
   const [value, setValue] = useState<CourseFormValue>(EMPTY_COURSE);
+  const [errors, setErrors] = useState<FieldErrors>({});
   const [busy, setBusy] = useState(false);
+
+  function update(next: CourseFormValue) {
+    setValue(next);
+    if (Object.keys(errors).length > 0) {
+      setErrors({});
+    }
+  }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -30,6 +39,7 @@ export default function NewCoursePage() {
         title: value.title,
         slug: value.slug,
         description: value.description || null,
+        coverImageUrl: value.coverImageUrl,
         priceCents,
         visibility: value.visibility,
         catalogIds: value.catalogIds,
@@ -37,8 +47,10 @@ export default function NewCoursePage() {
       toast.success("Draft created — build the curriculum next.");
       router.replace(`/studio/courses/${course.id}/curriculum`);
     } catch (err) {
-      toast.error(
-        err instanceof ApiError ? err.message : "Could not create course.",
+      setErrors(
+        reportApiError(err, "Could not create course.", {
+          priceCents: "priceDollars",
+        }),
       );
     } finally {
       setBusy(false);
@@ -51,7 +63,7 @@ export default function NewCoursePage() {
         New course
       </h1>
       <form onSubmit={submit} className={`${cardCls} mt-8 p-8`}>
-        <CourseFields value={value} onChange={setValue} />
+        <CourseFields value={value} onChange={update} errors={errors} />
         <div className="mt-6 flex gap-3">
           <button className={btn("primary")} disabled={busy}>
             {busy ? "Creating…" : "Create draft"}

@@ -152,6 +152,47 @@ export default function LearningCoursePage() {
                 {playing.description}
               </p>
             ) : null}
+            {playing.attachments?.length > 0 ? (
+              <div className="mt-5 border-t border-[var(--line)] pt-4">
+                <h3 className="font-[family-name:var(--font-display)] text-sm font-bold">
+                  Lesson files
+                </h3>
+                <ul className="mt-2 space-y-3">
+                  {playing.attachments.map((attachment) =>
+                    attachment.kind === "image" && attachment.url ? (
+                      <li key={attachment.id}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={attachment.url}
+                          alt={attachment.name}
+                          className="max-h-64 w-full rounded-xl border border-[var(--line)] object-contain"
+                        />
+                        <p className="mt-1 text-xs text-[var(--muted)]">
+                          {attachment.name}
+                        </p>
+                      </li>
+                    ) : (
+                      <li
+                        key={attachment.id}
+                        className="flex items-center justify-between gap-3 rounded-lg border border-[var(--line)] px-3 py-2 text-sm"
+                      >
+                        <span className="truncate">{attachment.name}</span>
+                        {attachment.url ? (
+                          <a
+                            href={attachment.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="shrink-0 text-xs font-bold text-[var(--accent)]"
+                          >
+                            Download
+                          </a>
+                        ) : null}
+                      </li>
+                    ),
+                  )}
+                </ul>
+              </div>
+            ) : null}
           </>
         ) : null}
       </Dialog>

@@ -7,6 +7,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { ApiError, api } from "@/lib/api";
+import { apiFieldErrors } from "@/lib/form-errors";
 import { useSession } from "@/lib/auth/session";
 import {
   passwordMinLength,
@@ -23,6 +24,7 @@ export default function RegisterPage() {
   const {
     register,
     handleSubmit,
+    setError,
     formState: { errors, isSubmitting },
   } = useForm<RegisterValues>({
     resolver: zodResolver(registerSchema),
@@ -54,9 +56,21 @@ export default function RegisterPage() {
         router.replace("/login");
       }
     } catch (err) {
-      setFormError(
-        err instanceof ApiError ? err.message : "Registration failed.",
-      );
+      const fields = apiFieldErrors(err);
+      const messages = Object.values(fields);
+      const names = ["email", "username", "password", "passwordConfirm"] as const;
+      for (const field of names) {
+        if (fields[field]) {
+          setError(field, { message: fields[field] });
+        }
+      }
+      if (messages.length > 0) {
+        toast.error(messages.join(" · "));
+      } else {
+        setFormError(
+          err instanceof ApiError ? err.message : "Registration failed.",
+        );
+      }
     }
   }
 

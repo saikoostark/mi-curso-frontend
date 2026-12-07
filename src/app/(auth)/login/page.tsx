@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
+import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
+import { apiFieldErrors } from "@/lib/form-errors";
 import { useSession } from "@/lib/auth/session";
 import { loginSchema, type LoginValues } from "@/lib/auth/schemas";
 import { FormAlert, FormField, PasswordField } from "@/components/form-field";
@@ -18,6 +20,7 @@ export default function LoginPage() {
   const {
     register,
     handleSubmit,
+    setError,
     formState: { errors, isSubmitting },
   } = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
@@ -31,11 +34,22 @@ export default function LoginPage() {
       await login(values.identifier.trim(), values.password);
       router.replace("/");
     } catch (err) {
-      setFormError(
-        err instanceof ApiError
-          ? err.message
-          : "Something went wrong. Try again.",
-      );
+      const fields = apiFieldErrors(err, { email: "identifier" });
+      const messages = Object.values(fields);
+      for (const [field, message] of Object.entries(fields)) {
+        if (field === "identifier" || field === "password") {
+          setError(field, { message });
+        }
+      }
+      if (messages.length > 0) {
+        toast.error(messages.join(" · "));
+      } else {
+        setFormError(
+          err instanceof ApiError
+            ? err.message
+            : "Something went wrong. Try again.",
+        );
+      }
     }
   }
 

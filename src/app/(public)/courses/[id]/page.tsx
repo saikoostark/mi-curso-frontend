@@ -158,6 +158,14 @@ export default function CourseDetailPage({
     <div>
       <div className="grid gap-8 lg:grid-cols-[1.6fr_1fr]">
         <div>
+          {course.coverImageUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={course.coverImageUrl}
+              alt=""
+              className="mb-6 h-56 w-full rounded-2xl border border-[var(--line)] object-cover"
+            />
+          ) : null}
           <div className="flex flex-wrap items-center gap-2">
             <span className={chipCls}>{course.status}</span>
             <span className={chipCls}>{course.visibility}</span>

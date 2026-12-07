@@ -1,23 +1,30 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { ApiError, api } from "@/lib/api";
 import { useSession } from "@/lib/auth/session";
 import { Dialog } from "@/components/dialog";
+import { ImageCropDialog } from "@/components/image-crop-dialog";
+import { uploadErrorMessage, uploadMediaFile } from "@/components/media-upload";
 import { Field, btn, cardCls, inputCls } from "@/lib/ui";
 
 export default function ProfilePage() {
   const { user, refreshUser, logout } = useSession();
   const router = useRouter();
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const [form, setForm] = useState({
     firstName: user?.firstName ?? "",
     lastName: user?.lastName ?? "",
     phone: user?.phone ?? "",
     bio: user?.bio ?? "",
-    avatarUrl: user?.avatarUrl ?? "",
   });
+  const [avatarOverride, setAvatarOverride] = useState<string | null | undefined>(
+    undefined,
+  );
+  const [cropFile, setCropFile] = useState<File | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");
@@ -25,6 +32,10 @@ export default function ProfilePage() {
   if (!user) {
     return null;
   }
+
+  const avatarUrl =
+    avatarOverride === undefined ? user.avatarUrl : avatarOverride;
+  const initials = (user.firstName ?? user.username).slice(0, 1).toUpperCase();
 
   const set = (key: keyof typeof form) => (value: string) =>
     setForm((f) => ({ ...f, [key]: value }));
@@ -38,7 +49,6 @@ export default function ProfilePage() {
         lastName: form.lastName || null,
         phone: form.phone || null,
         bio: form.bio || null,
-        avatarUrl: form.avatarUrl || null,
       });
       await refreshUser();
       toast.success("Profile updated.");
@@ -46,6 +56,38 @@ export default function ProfilePage() {
       toast.error(err instanceof ApiError ? err.message : "Save failed.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function saveAvatar(blob: Blob) {
+    setAvatarBusy(true);
+    try {
+      const asset = await uploadMediaFile(
+        new File([blob], "avatar.jpg", { type: "image/jpeg" }),
+      );
+      await api.updateProfile({ avatarUrl: asset.publicUrl ?? null });
+      await refreshUser();
+      setAvatarOverride(asset.publicUrl ?? null);
+      setCropFile(null);
+      toast.success("Photo updated.");
+    } catch (err) {
+      toast.error(uploadErrorMessage(err));
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
+
+  async function removeAvatar() {
+    setAvatarBusy(true);
+    try {
+      await api.updateProfile({ avatarUrl: null });
+      await refreshUser();
+      setAvatarOverride(null);
+      toast.success("Photo removed.");
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Could not remove.");
+    } finally {
+      setAvatarBusy(false);
     }
   }
 
@@ -76,7 +118,63 @@ export default function ProfilePage() {
         {user.emailVerified ? "" : " (email not verified yet)"}
       </p>
 
-      <form onSubmit={save} className={`${cardCls} mt-8 space-y-4 p-8`}>
+      <form onSubmit={save} className={`${cardCls} mt-8 space-y-5 p-8`}>
+        <div className="flex flex-wrap items-center gap-5">
+          <div className="h-24 w-24 shrink-0 overflow-hidden rounded-full border border-[var(--line)] bg-[var(--surface)]">
+            {avatarUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={avatarUrl}
+                alt=""
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <span className="flex h-full w-full items-center justify-center font-[family-name:var(--font-display)] text-3xl font-extrabold text-[var(--accent)]">
+                {initials}
+              </span>
+            )}
+          </div>
+          <div className="space-y-2">
+            <div className="flex flex-wrap gap-2">
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) {
+                    setCropFile(file);
+                  }
+                  e.target.value = "";
+                }}
+              />
+              <button
+                type="button"
+                className={btn("secondary", "px-4 py-1.5 text-xs")}
+                disabled={avatarBusy}
+                onClick={() => avatarInputRef.current?.click()}
+              >
+                {avatarUrl ? "Change photo" : "Upload photo"}
+              </button>
+              {avatarUrl ? (
+                <button
+                  type="button"
+                  className={btn("ghost", "px-3 py-1.5 text-xs text-red-500")}
+                  disabled={avatarBusy}
+                  onClick={() => void removeAvatar()}
+                >
+                  Remove
+                </button>
+              ) : null}
+            </div>
+            <p className="text-xs text-[var(--muted)]">
+              JPG or PNG. You can zoom and position the square after choosing
+              the file.
+            </p>
+          </div>
+        </div>
+
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="First name">
             <input
@@ -100,14 +198,6 @@ export default function ProfilePage() {
             onChange={(e) => set("phone")(e.target.value)}
           />
         </Field>
-        <Field label="Avatar URL">
-          <input
-            className={inputCls}
-            value={form.avatarUrl}
-            onChange={(e) => set("avatarUrl")(e.target.value)}
-            placeholder="https://…"
-          />
-        </Field>
         <Field label="Bio">
           <textarea
             className={`${inputCls} min-h-28`}
@@ -115,7 +205,7 @@ export default function ProfilePage() {
             onChange={(e) => set("bio")(e.target.value)}
           />
         </Field>
-        <button className={btn("primary")} disabled={busy}>
+        <button className={btn("primary")} disabled={busy || avatarBusy}>
           {busy ? "Saving…" : "Save changes"}
         </button>
       </form>
@@ -124,10 +214,6 @@ export default function ProfilePage() {
         <h2 className="font-[family-name:var(--font-display)] text-lg font-bold text-red-500">
           Danger zone
         </h2>
-        <p className="mt-1 text-sm text-[var(--muted)]">
-          Deleting hides your account and content. Self-service recovery by
-          email is always available afterwards.
-        </p>
         <button
           className={btn("danger", "mt-4")}
           onClick={() => setDeleteOpen(true)}
@@ -135,6 +221,15 @@ export default function ProfilePage() {
           Delete my account
         </button>
       </div>
+
+      {cropFile ? (
+        <ImageCropDialog
+          file={cropFile}
+          busy={avatarBusy}
+          onCancel={() => setCropFile(null)}
+          onCropped={(blob) => void saveAvatar(blob)}
+        />
+      ) : null}
 
       <Dialog
         open={deleteOpen}

@@ -101,6 +101,14 @@ function CoursesClient() {
               href={`/courses/${course.id}`}
               className={`${cardCls} group flex flex-col p-6 transition hover:-translate-y-1 hover:border-[var(--accent)]/60 hover:shadow-xl hover:shadow-[var(--glow-a)]`}
             >
+              {course.coverImageUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={course.coverImageUrl}
+                  alt=""
+                  className="mb-4 h-36 w-full rounded-xl border border-[var(--line)] object-cover"
+                />
+              ) : null}
               <div className="flex items-center justify-between">
                 <span className={chipCls}>{course.status}</span>
                 <span className="font-[family-name:var(--font-display)] font-bold text-[var(--accent)]">

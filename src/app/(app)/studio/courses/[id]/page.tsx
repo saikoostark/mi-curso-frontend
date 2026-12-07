@@ -13,6 +13,7 @@ import {
   type CourseFormValue,
 } from "@/components/course-fields";
 import { Dialog } from "@/components/dialog";
+import { reportApiError, type FieldErrors } from "@/lib/form-errors";
 import { btn, cardCls, chipCls } from "@/lib/ui";
 import { centsToDollars } from "@/lib/course";
 
@@ -21,7 +22,15 @@ export default function EditCoursePage() {
   const router = useRouter();
   const [course, setCourse] = useState<CourseView | null>(null);
   const [value, setValue] = useState<CourseFormValue>(EMPTY_COURSE);
+  const [errors, setErrors] = useState<FieldErrors>({});
   const [busy, setBusy] = useState(false);
+
+  function update(next: CourseFormValue) {
+    setValue(next);
+    if (Object.keys(errors).length > 0) {
+      setErrors({});
+    }
+  }
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   useEffect(() => {
@@ -35,6 +44,7 @@ export default function EditCoursePage() {
             title: data.title,
             slug: data.slug,
             description: data.description ?? "",
+            coverImageUrl: data.coverImageUrl,
             priceDollars: centsToDollars(data.priceCents),
             visibility: data.visibility,
             catalogIds: data.catalogs.map((c) => c.id),
@@ -64,6 +74,7 @@ export default function EditCoursePage() {
         title: value.title,
         slug: value.slug,
         description: value.description || null,
+        coverImageUrl: value.coverImageUrl,
         priceCents,
         visibility: value.visibility,
         catalogIds: value.catalogIds,
@@ -71,7 +82,9 @@ export default function EditCoursePage() {
       setCourse(updated);
       toast.success("Saved.");
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Save failed.");
+      setErrors(
+        reportApiError(err, "Save failed.", { priceCents: "priceDollars" }),
+      );
     } finally {
       setBusy(false);
     }
@@ -116,7 +129,7 @@ export default function EditCoursePage() {
       </div>
 
       <form onSubmit={save} className={`${cardCls} mt-8 p-8`}>
-        <CourseFields value={value} onChange={setValue} />
+        <CourseFields value={value} onChange={update} errors={errors} />
         <div className="mt-6 flex flex-wrap gap-3">
           <button className={btn("primary")} disabled={busy}>
             {busy ? "Saving…" : "Save"}
@@ -162,8 +175,8 @@ export default function EditCoursePage() {
           Delete this course
         </h2>
         <p className="mt-1 text-sm text-[var(--muted)]">
-          Soft-deleted; enrolled learners keep access to the ledger, but the
-          catalogue entry disappears.
+          This permanently removes the course, its curriculum and its catalogue
+          entry.
         </p>
         <button
           className={btn("danger", "mt-4")}
@@ -180,7 +193,7 @@ export default function EditCoursePage() {
       >
         <p className="text-sm text-[var(--muted)]">
           <span className="font-bold text-[var(--text)]">{course.title}</span>{" "}
-          and its curriculum will be hidden from everyone.
+          and its curriculum will be permanently deleted.
         </p>
         <div className="mt-5 flex justify-end gap-3">
           <button

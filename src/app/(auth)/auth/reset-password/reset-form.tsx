@@ -4,13 +4,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
-import { ApiError, api } from "@/lib/api";
+import { api } from "@/lib/api";
+import { reportApiError, type FieldErrors } from "@/lib/form-errors";
 import { Field, btn, cardCls, inputCls } from "@/lib/ui";
 
 export function ResetPasswordForm({ token }: { token: string | null }) {
   const router = useRouter();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [errors, setErrors] = useState<FieldErrors>({});
   const [busy, setBusy] = useState(false);
 
   async function submit(event: React.FormEvent) {
@@ -20,7 +22,7 @@ export function ResetPasswordForm({ token }: { token: string | null }) {
       return;
     }
     if (password !== confirm) {
-      toast.error("Passwords do not match.");
+      setErrors({ confirm: "Passwords do not match." });
       return;
     }
     setBusy(true);
@@ -33,7 +35,12 @@ export function ResetPasswordForm({ token }: { token: string | null }) {
       toast.success("Password updated — sign in with your new password.");
       router.replace("/login");
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Reset failed.");
+      setErrors(
+        reportApiError(err, "Reset failed.", {
+          newPassword: "password",
+          passwordConfirm: "confirm",
+        }),
+      );
     } finally {
       setBusy(false);
     }
@@ -57,22 +64,28 @@ export function ResetPasswordForm({ token }: { token: string | null }) {
         </p>
       ) : (
         <form onSubmit={submit} className="mt-6 space-y-4">
-          <Field label="New password">
+          <Field label="New password" error={errors.password}>
             <input
               className={inputCls}
               type="password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setErrors((prev) => ({ ...prev, password: "" }));
+              }}
               required
               autoComplete="new-password"
             />
           </Field>
-          <Field label="Confirm new password">
+          <Field label="Confirm new password" error={errors.confirm}>
             <input
               className={inputCls}
               type="password"
               value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
+              onChange={(e) => {
+                setConfirm(e.target.value);
+                setErrors((prev) => ({ ...prev, confirm: "" }));
+              }}
               required
               autoComplete="new-password"
             />

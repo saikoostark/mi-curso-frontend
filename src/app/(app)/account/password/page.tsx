@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { ApiError, api } from "@/lib/api";
+import { api } from "@/lib/api";
+import { reportApiError, type FieldErrors } from "@/lib/form-errors";
 import { Field, btn, cardCls, inputCls } from "@/lib/ui";
 
 export default function PasswordPage() {
@@ -11,15 +12,25 @@ export default function PasswordPage() {
     newPassword: "",
     passwordConfirm: "",
   });
+  const [errors, setErrors] = useState<FieldErrors>({});
   const [busy, setBusy] = useState(false);
 
-  const set = (key: keyof typeof form) => (value: string) =>
+  const set = (key: keyof typeof form) => (value: string) => {
     setForm((f) => ({ ...f, [key]: value }));
+    setErrors((prev) => {
+      if (!prev[key]) {
+        return prev;
+      }
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (form.newPassword !== form.passwordConfirm) {
-      toast.error("New passwords do not match.");
+      setErrors({ passwordConfirm: "New passwords do not match." });
       return;
     }
     setBusy(true);
@@ -28,7 +39,7 @@ export default function PasswordPage() {
       toast.success(data.message);
       setForm({ currentPassword: "", newPassword: "", passwordConfirm: "" });
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Change failed.");
+      setErrors(reportApiError(err, "Change failed."));
     } finally {
       setBusy(false);
     }
@@ -40,7 +51,7 @@ export default function PasswordPage() {
         Change password
       </h1>
       <form onSubmit={submit} className={`${cardCls} mt-8 space-y-4 p-8`}>
-        <Field label="Current password">
+        <Field label="Current password" error={errors.currentPassword}>
           <input
             className={inputCls}
             type="password"
@@ -50,7 +61,7 @@ export default function PasswordPage() {
             autoComplete="current-password"
           />
         </Field>
-        <Field label="New password">
+        <Field label="New password" error={errors.newPassword}>
           <input
             className={inputCls}
             type="password"
@@ -60,7 +71,7 @@ export default function PasswordPage() {
             autoComplete="new-password"
           />
         </Field>
-        <Field label="Confirm new password">
+        <Field label="Confirm new password" error={errors.passwordConfirm}>
           <input
             className={inputCls}
             type="password"

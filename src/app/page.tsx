@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getLandingData, priceLabel } from "@/lib/landing-data";
-import { ThemeSwitcher } from "@/components/theme-switcher";
+import { AppHeader } from "@/components/app-header";
 
 /**
  * Public landing page. Every course, field and number on it is read from the
@@ -12,45 +12,7 @@ export default async function Landing() {
 
   return (
     <div className="min-h-svh bg-[var(--bg)] text-[var(--text)]">
-      {/* Nav */}
-      <header className="sticky top-0 z-40 border-b border-[var(--line)] bg-[var(--bg)]/85 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
-          <Link href="/" className="flex items-center gap-2.5">
-            <span className="grid size-8 place-items-center rounded-xl bg-gradient-to-br from-[var(--accent)] to-[var(--accent-2)] text-sm font-extrabold text-[var(--on-accent)]">
-              M
-            </span>
-            <span className="font-[family-name:var(--font-display)] text-lg font-bold tracking-tight">
-              MiCurso
-            </span>
-          </Link>
-          <nav className="hidden items-center gap-7 text-sm font-semibold text-[var(--muted)] md:flex">
-            <Link className="hover:text-[var(--accent)]" href="/courses">
-              Courses
-            </Link>
-            <Link className="hover:text-[var(--accent)]" href="/catalogs">
-              Fields
-            </Link>
-            <a className="hover:text-[var(--accent)]" href="#how">
-              How it works
-            </a>
-          </nav>
-          <div className="flex items-center gap-3">
-            <ThemeSwitcher />
-            <Link
-              href="/login"
-              className="hidden text-sm font-semibold text-[var(--muted)] hover:text-[var(--text)] sm:block"
-            >
-              Sign in
-            </Link>
-            <Link
-              href="/register"
-              className="rounded-full bg-[var(--accent)] px-5 py-2 text-sm font-bold text-[var(--on-accent)] shadow-lg shadow-[var(--glow-a)] transition hover:brightness-110"
-            >
-              Get started
-            </Link>
-          </div>
-        </div>
-      </header>
+      <AppHeader />
 
       {/* Hero */}
       <section className="relative overflow-hidden">

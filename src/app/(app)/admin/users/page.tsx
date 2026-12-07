@@ -9,6 +9,7 @@ import { Dialog } from "@/components/dialog";
 import { Pager } from "@/components/pager";
 import { btn, cardCls, chipCls, inputCls } from "@/lib/ui";
 import { Field } from "@/lib/ui";
+import { reportApiError, type FieldErrors } from "@/lib/form-errors";
 
 export default function AdminUsersPage() {
   const [users, setUsers] = useState<UserView[] | null>(null);
@@ -18,6 +19,7 @@ export default function AdminUsersPage() {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState<FieldErrors>({});
 
   const [createOpen, setCreateOpen] = useState(false);
   const [createForm, setCreateForm] = useState({
@@ -91,7 +93,7 @@ export default function AdminUsersPage() {
       setCreateForm({ email: "", username: "", password: "", passwordConfirm: "" });
       await reload();
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Create failed.");
+      setErrors(reportApiError(err, "Create failed."));
     } finally {
       setBusy(false);
     }
@@ -162,7 +164,13 @@ export default function AdminUsersPage() {
         <h1 className="font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-tight">
           Users
         </h1>
-        <button className={btn("primary")} onClick={() => setCreateOpen(true)}>
+        <button
+          className={btn("primary")}
+          onClick={() => {
+            setErrors({});
+            setCreateOpen(true);
+          }}
+        >
           Create user
         </button>
       </div>
@@ -259,50 +267,54 @@ export default function AdminUsersPage() {
         onClose={() => setCreateOpen(false)}
       >
         <form onSubmit={create} className="space-y-4">
-          <Field label="Email">
+          <Field label="Email" error={errors.email}>
             <input
               className={inputCls}
               type="email"
               value={createForm.email}
-              onChange={(e) =>
-                setCreateForm((f) => ({ ...f, email: e.target.value }))
-              }
+              onChange={(e) => {
+                setCreateForm((f) => ({ ...f, email: e.target.value }));
+                setErrors((prev) => ({ ...prev, email: "" }));
+              }}
               required
             />
           </Field>
-          <Field label="Username">
+          <Field label="Username" error={errors.username}>
             <input
               className={inputCls}
               value={createForm.username}
-              onChange={(e) =>
-                setCreateForm((f) => ({ ...f, username: e.target.value }))
-              }
+              onChange={(e) => {
+                setCreateForm((f) => ({ ...f, username: e.target.value }));
+                setErrors((prev) => ({ ...prev, username: "" }));
+              }}
               required
             />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Password">
+            <Field label="Password" error={errors.password}>
               <input
                 className={inputCls}
                 type="password"
                 value={createForm.password}
-                onChange={(e) =>
-                  setCreateForm((f) => ({ ...f, password: e.target.value }))
-                }
+                onChange={(e) => {
+                  setCreateForm((f) => ({ ...f, password: e.target.value }));
+                  setErrors((prev) => ({ ...prev, password: "" }));
+                }}
                 required
               />
             </Field>
-            <Field label="Confirm">
+            <Field label="Confirm" error={errors.passwordConfirm}>
               <input
                 className={inputCls}
                 type="password"
                 value={createForm.passwordConfirm}
-                onChange={(e) =>
+                onChange={(e) => {
                   setCreateForm((f) => ({
                     ...f,
                     passwordConfirm: e.target.value,
-                  }))
-                }
+                  }));
+                  setErrors((prev) => ({ ...prev, passwordConfirm: "" }));
+                }}
                 required
               />
             </Field>

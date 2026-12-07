@@ -533,6 +533,30 @@ export const api = {
     );
   },
 
+  attachLessonMedia(
+    courseId: string,
+    sectionId: string,
+    lessonId: string,
+    mediaAssetId: string,
+  ): Promise<CurriculumView> {
+    return request<CurriculumView>(
+      `/courses/${courseId}/sections/${sectionId}/lessons/${lessonId}/attachments`,
+      { method: "POST", body: JSON.stringify({ mediaAssetId }) },
+    );
+  },
+
+  detachLessonMedia(
+    courseId: string,
+    sectionId: string,
+    lessonId: string,
+    attachmentId: string,
+  ): Promise<CurriculumView> {
+    return request<CurriculumView>(
+      `/courses/${courseId}/sections/${sectionId}/lessons/${lessonId}/attachments/${attachmentId}`,
+      { method: "DELETE" },
+    );
+  },
+
   deleteLesson(
     courseId: string,
     sectionId: string,

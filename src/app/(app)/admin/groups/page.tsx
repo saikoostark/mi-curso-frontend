@@ -8,6 +8,7 @@ import { AdminNav } from "@/components/admin-nav";
 import { Dialog } from "@/components/dialog";
 import { btn, cardCls, chipCls, inputCls } from "@/lib/ui";
 import { Field } from "@/lib/ui";
+import { reportApiError, type FieldErrors } from "@/lib/form-errors";
 
 export default function AdminGroupsPage() {
   const [groups, setGroups] = useState<GroupView[] | null>(null);
@@ -16,6 +17,7 @@ export default function AdminGroupsPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [createForm, setCreateForm] = useState({ name: "", description: "" });
   const [memberId, setMemberId] = useState("");
+  const [errors, setErrors] = useState<FieldErrors>({});
   const [busy, setBusy] = useState(false);
 
   async function load() {
@@ -78,7 +80,7 @@ export default function AdminGroupsPage() {
       setCreateForm({ name: "", description: "" });
       await load();
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Create failed.");
+      setErrors(reportApiError(err, "Create failed."));
     } finally {
       setBusy(false);
     }
@@ -164,7 +166,13 @@ export default function AdminGroupsPage() {
         <h1 className="font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-tight">
           Groups
         </h1>
-        <button className={btn("primary")} onClick={() => setCreateOpen(true)}>
+        <button
+          className={btn("primary")}
+          onClick={() => {
+            setErrors({});
+            setCreateOpen(true);
+          }}
+        >
           Create group
         </button>
       </div>
@@ -301,23 +309,25 @@ export default function AdminGroupsPage() {
         onClose={() => setCreateOpen(false)}
       >
         <form onSubmit={create} className="space-y-4">
-          <Field label="Name">
+          <Field label="Name" error={errors.name}>
             <input
               className={inputCls}
               value={createForm.name}
-              onChange={(e) =>
-                setCreateForm((f) => ({ ...f, name: e.target.value }))
-              }
+              onChange={(e) => {
+                setCreateForm((f) => ({ ...f, name: e.target.value }));
+                setErrors((prev) => ({ ...prev, name: "" }));
+              }}
               required
             />
           </Field>
-          <Field label="Description">
+          <Field label="Description" error={errors.description}>
             <input
               className={inputCls}
               value={createForm.description}
-              onChange={(e) =>
-                setCreateForm((f) => ({ ...f, description: e.target.value }))
-              }
+              onChange={(e) => {
+                setCreateForm((f) => ({ ...f, description: e.target.value }));
+                setErrors((prev) => ({ ...prev, description: "" }));
+              }}
             />
           </Field>
           <button className={btn("primary", "w-full")} disabled={busy}>

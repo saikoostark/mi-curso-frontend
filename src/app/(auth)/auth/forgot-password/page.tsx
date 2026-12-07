@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { toast } from "sonner";
-import { ApiError, api } from "@/lib/api";
+import { api } from "@/lib/api";
+import { reportApiError, type FieldErrors } from "@/lib/form-errors";
 import { Field, btn, cardCls, inputCls } from "@/lib/ui";
 
 export default function ForgotPasswordPage() {
   const [identifier, setIdentifier] = useState("");
   const [sent, setSent] = useState(false);
+  const [errors, setErrors] = useState<FieldErrors>({});
   const [busy, setBusy] = useState(false);
 
   async function submit(event: React.FormEvent) {
@@ -18,8 +19,10 @@ export default function ForgotPasswordPage() {
       await api.forgotPassword(identifier);
       setSent(true);
     } catch (err) {
-      toast.error(
-        err instanceof ApiError ? err.message : "Could not process request.",
+      setErrors(
+        reportApiError(err, "Could not process request.", {
+          email: "identifier",
+        }),
       );
     } finally {
       setBusy(false);
@@ -38,11 +41,14 @@ export default function ForgotPasswordPage() {
         </p>
       ) : (
         <form onSubmit={submit} className="mt-6 space-y-4">
-          <Field label="Email or username">
+          <Field label="Email or username" error={errors.identifier}>
             <input
               className={inputCls}
               value={identifier}
-              onChange={(e) => setIdentifier(e.target.value)}
+              onChange={(e) => {
+                setIdentifier(e.target.value);
+                setErrors((prev) => ({ ...prev, identifier: "" }));
+              }}
               required
             />
           </Field>

@@ -115,8 +115,9 @@ export default function MediaPage() {
             Media library
           </h1>
           <p className="mt-1 text-sm text-[var(--muted)]">
-            Uploads stream straight to storage; videos transcode to adaptive
-            HLS in the background.
+            A reusable library: uploads here can be used by any lesson. You can
+            also upload straight from a course cover, your profile or a lesson
+            — the file lands here anyway.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -147,7 +148,8 @@ export default function MediaPage() {
             Nothing uploaded yet
           </p>
           <p className="mt-2 text-sm text-[var(--muted)]">
-            Videos you upload here can be attached to lessons in the studio.
+            Files uploaded from a lesson, a course cover or your profile also
+            appear here, ready to be reused.
           </p>
           <button
             className={btn("primary", "mt-6")}
@@ -218,8 +220,8 @@ export default function MediaPage() {
           <span className="font-bold text-[var(--text)]">
             {deleting?.originalName}
           </span>{" "}
-          will be removed from storage. Lessons referencing it lose their
-          video.
+          will be removed from storage. Lessons using it lose their video or
+          attachment.
         </p>
         <div className="mt-5 flex justify-end gap-3">
           <button className={btn("secondary")} onClick={() => setDeleting(null)}>

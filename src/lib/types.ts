@@ -113,6 +113,7 @@ export interface CourseView {
   title: string;
   slug: string;
   description: string | null;
+  coverImageUrl: string | null;
   priceCents: number;
   visibility: CourseVisibility;
   status: CourseStatus;
@@ -241,14 +242,29 @@ export interface CatalogTree {
   catalogs: CatalogTreeNode[];
 }
 
+export interface LessonAttachmentView {
+  id: string;
+  kind: MediaKind;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  /** Download URL; null while the lesson is locked for this caller. */
+  url: string | null;
+}
+
 export interface LessonView {
   id: string;
   sectionId: string;
   title: string;
   description: string | null;
+  hasVideo?: boolean;
+  videoAssetId?: string | null;
+  videoSource?: 'managed' | 'external' | null;
+  videoAccess?: 'unlocked' | 'locked' | 'unavailable' | 'insecure';
   videoUrl: string | null;
   durationSeconds: number | null;
   isPreview: boolean;
+  attachments: LessonAttachmentView[];
   position: number;
   createdAt: string;
   updatedAt: string;
@@ -297,6 +313,7 @@ export interface CreateCourseInput {
   title: string;
   slug: string;
   description?: string | null;
+  coverImageUrl?: string | null;
   priceCents?: number;
   visibility?: CourseVisibility;
   catalogIds?: string[];
@@ -306,6 +323,7 @@ export interface UpdateCourseInput {
   title?: string;
   slug?: string;
   description?: string | null;
+  coverImageUrl?: string | null;
   priceCents?: number;
   visibility?: CourseVisibility;
   status?: CourseStatus;
@@ -325,6 +343,7 @@ export interface CreateLessonInput {
   title: string;
   description?: string | null;
   videoUrl?: string | null;
+  videoAssetId?: string | null;
   durationSeconds?: number | null;
   isPreview?: boolean;
 }
@@ -333,6 +352,7 @@ export interface UpdateLessonInput {
   title?: string;
   description?: string | null;
   videoUrl?: string | null;
+  videoAssetId?: string | null;
   durationSeconds?: number | null;
   isPreview?: boolean;
 }

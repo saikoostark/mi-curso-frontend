@@ -3,13 +3,16 @@
 import { useEffect, useState } from "react";
 import { ApiError, api } from "@/lib/api";
 import type { CourseVisibility } from "@/lib/types";
-import { Field, inputCls } from "@/lib/ui";
+import { btn, Field, inputCls } from "@/lib/ui";
+import { UploadButton } from "@/components/media-upload";
+import type { FieldErrors } from "@/lib/form-errors";
 import { dollarsToCents, flattenCatalogs } from "@/lib/course";
 
 export interface CourseFormValue {
   title: string;
   slug: string;
   description: string;
+  coverImageUrl: string | null;
   priceDollars: string;
   visibility: CourseVisibility;
   catalogIds: string[];
@@ -29,6 +32,7 @@ export const EMPTY_COURSE: CourseFormValue = {
   title: "",
   slug: "",
   description: "",
+  coverImageUrl: null,
   priceDollars: "0",
   visibility: "public",
   catalogIds: [],
@@ -37,9 +41,11 @@ export const EMPTY_COURSE: CourseFormValue = {
 export function CourseFields({
   value,
   onChange,
+  errors,
 }: {
   value: CourseFormValue;
   onChange: (next: CourseFormValue) => void;
+  errors?: FieldErrors;
 }) {
   const [catalogs, setCatalogs] = useState<
     { id: string; name: string; depth: number }[]
@@ -69,7 +75,7 @@ export function CourseFields({
 
   return (
     <div className="space-y-4">
-      <Field label="Title">
+      <Field label="Title" error={errors?.title}>
         <input
           className={inputCls}
           value={value.title}
@@ -84,24 +90,62 @@ export function CourseFields({
           required
         />
       </Field>
-      <Field label="Slug">
+      <Field label="Slug" error={errors?.slug}>
         <input
           className={inputCls}
           value={value.slug}
           onChange={(e) => set("slug")(e.target.value)}
           required
           pattern="[a-z0-9-]+"
+          aria-invalid={errors?.slug ? true : undefined}
         />
       </Field>
-      <Field label="Description">
+      <Field label="Description" error={errors?.description}>
         <textarea
           className={`${inputCls} min-h-28`}
           value={value.description}
           onChange={(e) => set("description")(e.target.value)}
         />
       </Field>
+      <Field label="Cover image" error={errors?.coverImageUrl}>
+        <div className="flex flex-wrap items-center gap-4">
+          {value.coverImageUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={value.coverImageUrl}
+              alt=""
+              className="h-24 w-40 rounded-xl border border-[var(--line)] object-cover"
+            />
+          ) : (
+            <div className="flex h-24 w-40 items-center justify-center rounded-xl border border-dashed border-[var(--line)] text-xs text-[var(--muted)]">
+              No cover
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <UploadButton
+              accept="image/*"
+              label={value.coverImageUrl ? "Replace image" : "Upload image"}
+              onUploaded={(asset) =>
+                onChange({ ...value, coverImageUrl: asset.publicUrl })
+              }
+            />
+            {value.coverImageUrl ? (
+              <button
+                type="button"
+                className={btn("ghost", "px-3 py-1.5 text-xs text-red-500")}
+                onClick={() => onChange({ ...value, coverImageUrl: null })}
+              >
+                Remove
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </Field>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Price (USD, 0 = free)">
+        <Field
+          label="Price (USD, 0 = free)"
+          error={errors?.priceDollars ?? errors?.priceCents}
+        >
           <input
             className={inputCls}
             value={value.priceDollars}
@@ -109,7 +153,7 @@ export function CourseFields({
             placeholder="49.00"
           />
         </Field>
-        <Field label="Visibility">
+        <Field label="Visibility" error={errors?.visibility}>
           <select
             className={inputCls}
             value={value.visibility}
@@ -121,7 +165,7 @@ export function CourseFields({
         </Field>
       </div>
       {catalogs.length > 0 ? (
-        <Field label="Catalogs">
+        <Field label="Catalogs" error={errors?.catalogIds}>
           <div className="max-h-44 space-y-1 overflow-auto rounded-xl border border-[var(--line)] p-3">
             {catalogs.map((catalog) => (
               <label
