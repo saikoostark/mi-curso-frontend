@@ -4,7 +4,8 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { reportApiError, type FieldErrors } from "@/lib/form-errors";
-import { Field, btn, cardCls, inputCls } from "@/lib/ui";
+import { PasswordInput } from "@/components/form-field";
+import { Field, btn, cardCls } from "@/lib/ui";
 
 export default function PasswordPage() {
   const [form, setForm] = useState({
@@ -52,9 +53,9 @@ export default function PasswordPage() {
       </h1>
       <form onSubmit={submit} className={`${cardCls} mt-8 space-y-4 p-8`}>
         <Field label="Current password" error={errors.currentPassword}>
-          <input
-            className={inputCls}
-            type="password"
+          <PasswordInput
+            id="currentPassword"
+            error={errors.currentPassword}
             value={form.currentPassword}
             onChange={(e) => set("currentPassword")(e.target.value)}
             required
@@ -62,9 +63,9 @@ export default function PasswordPage() {
           />
         </Field>
         <Field label="New password" error={errors.newPassword}>
-          <input
-            className={inputCls}
-            type="password"
+          <PasswordInput
+            id="newPassword"
+            error={errors.newPassword}
             value={form.newPassword}
             onChange={(e) => set("newPassword")(e.target.value)}
             required
@@ -72,9 +73,9 @@ export default function PasswordPage() {
           />
         </Field>
         <Field label="Confirm new password" error={errors.passwordConfirm}>
-          <input
-            className={inputCls}
-            type="password"
+          <PasswordInput
+            id="passwordConfirm"
+            error={errors.passwordConfirm}
             value={form.passwordConfirm}
             onChange={(e) => set("passwordConfirm")(e.target.value)}
             required

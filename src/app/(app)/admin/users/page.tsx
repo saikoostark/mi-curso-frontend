@@ -7,6 +7,7 @@ import type { AttributeView, UserView } from "@/lib/types";
 import { AdminNav } from "@/components/admin-nav";
 import { Dialog } from "@/components/dialog";
 import { Pager } from "@/components/pager";
+import { PasswordInput } from "@/components/form-field";
 import { btn, cardCls, chipCls, inputCls } from "@/lib/ui";
 import { Field } from "@/lib/ui";
 import { reportApiError, type FieldErrors } from "@/lib/form-errors";
@@ -292,21 +293,22 @@ export default function AdminUsersPage() {
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Password" error={errors.password}>
-              <input
-                className={inputCls}
-                type="password"
+              <PasswordInput
+                id="password"
+                error={errors.password}
                 value={createForm.password}
                 onChange={(e) => {
                   setCreateForm((f) => ({ ...f, password: e.target.value }));
                   setErrors((prev) => ({ ...prev, password: "" }));
                 }}
                 required
+                autoComplete="new-password"
               />
             </Field>
             <Field label="Confirm" error={errors.passwordConfirm}>
-              <input
-                className={inputCls}
-                type="password"
+              <PasswordInput
+                id="passwordConfirm"
+                error={errors.passwordConfirm}
                 value={createForm.passwordConfirm}
                 onChange={(e) => {
                   setCreateForm((f) => ({
@@ -316,6 +318,7 @@ export default function AdminUsersPage() {
                   setErrors((prev) => ({ ...prev, passwordConfirm: "" }));
                 }}
                 required
+                autoComplete="new-password"
               />
             </Field>
           </div>

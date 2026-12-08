@@ -45,3 +45,20 @@ export const registerSchema = z
   });
 
 export type RegisterValues = z.infer<typeof registerSchema>;
+
+export const resetPasswordSchema = z
+  .object({
+    password: z
+      .string()
+      .min(
+        passwordMinLength,
+        `Use at least ${passwordMinLength} characters.`,
+      ),
+    passwordConfirm: z.string().min(1, "Repeat your password."),
+  })
+  .refine((values) => values.password === values.passwordConfirm, {
+    path: ["passwordConfirm"],
+    message: "Passwords don’t match.",
+  });
+
+export type ResetPasswordValues = z.infer<typeof resetPasswordSchema>;

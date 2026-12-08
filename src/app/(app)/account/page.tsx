@@ -8,6 +8,7 @@ import { useSession } from "@/lib/auth/session";
 import { Dialog } from "@/components/dialog";
 import { ImageCropDialog } from "@/components/image-crop-dialog";
 import { uploadErrorMessage, uploadMediaFile } from "@/components/media-upload";
+import { PasswordInput } from "@/components/form-field";
 import { Field, btn, cardCls, inputCls } from "@/lib/ui";
 
 export default function ProfilePage() {
@@ -244,12 +245,12 @@ export default function ProfilePage() {
           className="space-y-4"
         >
           <Field label="Your password, to confirm">
-            <input
-              className={inputCls}
-              type="password"
+            <PasswordInput
+              id="deletePassword"
               value={deletePassword}
               onChange={(e) => setDeletePassword(e.target.value)}
               required
+              autoComplete="current-password"
             />
           </Field>
           <button className={btn("danger", "w-full")} disabled={busy}>

@@ -6,6 +6,7 @@ import { ApiError, api } from "@/lib/api";
 import { reportApiError, type FieldErrors } from "@/lib/form-errors";
 import type { PendingEmailChange } from "@/lib/types";
 import { useSession } from "@/lib/auth/session";
+import { PasswordInput } from "@/components/form-field";
 import { Field, btn, cardCls, inputCls } from "@/lib/ui";
 
 export default function EmailPage() {
@@ -105,9 +106,9 @@ export default function EmailPage() {
             />
           </Field>
           <Field label="Your password, to confirm" error={errors.password}>
-            <input
-              className={inputCls}
-              type="password"
+            <PasswordInput
+              id="password"
+              error={errors.password}
               value={password}
               onChange={(e) => {
                 setPassword(e.target.value);

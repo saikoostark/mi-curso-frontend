@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState, type InputHTMLAttributes, type ReactNode } from "react";
 import type { UseFormRegisterReturn } from "react-hook-form";
 import { inputCls, labelCls } from "@/lib/ui";
 
@@ -61,31 +61,55 @@ export function PasswordField({
   field: UseFormRegisterReturn;
   autoComplete: string;
 }) {
+  return (
+    <FormField id={id} label={label} error={error} hint={hint}>
+      <PasswordInput
+        id={id}
+        {...field}
+        error={error}
+        autoComplete={autoComplete}
+      />
+    </FormField>
+  );
+}
+
+/**
+ * Password input with the same reveal toggle, for forms that hold their values
+ * in `useState` instead of react-hook-form.
+ */
+export function PasswordInput({
+  id,
+  error,
+  autoComplete,
+  className = "",
+  ...props
+}: Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & {
+  id: string;
+  error?: string;
+}) {
   const [visible, setVisible] = useState(false);
 
   return (
-    <FormField id={id} label={label} error={error} hint={hint}>
-      <div className="relative">
-        <input
-          id={id}
-          {...field}
-          type={visible ? "text" : "password"}
-          autoComplete={autoComplete}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? `${id}-error` : undefined}
-          className={`${inputCls} pr-12 aria-invalid:border-red-500/70`}
-        />
-        <button
-          type="button"
-          onClick={() => setVisible((value) => !value)}
-          aria-label={visible ? "Hide password" : "Show password"}
-          aria-pressed={visible}
-          className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-r-xl text-[var(--muted)] transition hover:text-[var(--accent)] focus-visible:text-[var(--accent)] focus-visible:outline-none"
-        >
-          {visible ? <EyeOffIcon /> : <EyeIcon />}
-        </button>
-      </div>
-    </FormField>
+    <div className="relative">
+      <input
+        id={id}
+        {...props}
+        type={visible ? "text" : "password"}
+        autoComplete={autoComplete}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : props["aria-describedby"]}
+        className={`${inputCls} pr-12 aria-invalid:border-red-500/70 ${className}`}
+      />
+      <button
+        type="button"
+        onClick={() => setVisible((value) => !value)}
+        aria-label={visible ? "Hide password" : "Show password"}
+        aria-pressed={visible}
+        className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-r-xl text-[var(--muted)] transition hover:text-[var(--accent)] focus-visible:text-[var(--accent)] focus-visible:outline-none"
+      >
+        {visible ? <EyeOffIcon /> : <EyeIcon />}
+      </button>
+    </div>
   );
 }
 
