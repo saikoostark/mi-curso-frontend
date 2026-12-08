@@ -30,7 +30,13 @@ export const jakarta = Plus_Jakarta_Sans({
 export const grotesk = Space_Grotesk({
   subsets: ["latin"],
   variable: "--font-grotesk",
-  weight: ["500", "600", "700"],
+  // No discrete `weight` list on purpose: for specific weights Google answers
+  // with `https://fonts.gstatic.com/l/font?kit=…&skey=…&v=…` files, and
+  // Turbopack embeds that URL in a JSON query it then splits on `&`, which
+  // fails the production build with "next/font/google queries have exactly one
+  // entry". Asking for the variable axis ("variable" = 300..700) returns plain
+  // /s/…woff2 files, and every weight the app uses resolves through the axis.
+  weight: "variable",
 });
 
 /** Expressive geometric sans for the dual-theme variant. */
