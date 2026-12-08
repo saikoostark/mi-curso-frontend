@@ -118,6 +118,44 @@ html {
   scroll-behavior: smooth;
 }
 
+/*
+ * Native dropdown menus.
+ *
+ * A <select> list is drawn by the operating system, not by the page: its rows
+ * inherit the page text color while the popup keeps the system background. In
+ * a dark theme that painted light text on white and made every option
+ * unreadable. `color-scheme` makes the popup, its scrollbar and the hover
+ * highlight follow the palette, and the option rule keeps a solid background
+ * under the text in every browser.
+ */
+html[data-theme="vibrant"],
+html[data-theme="aurora"],
+html[data-theme="neon"] {
+  color-scheme: light;
+}
+
+html[data-theme="vibrant-dark"],
+html[data-theme="midnight"],
+html[data-theme="aurora-dark"],
+html[data-theme="neon-dark"] {
+  color-scheme: dark;
+}
+
+select {
+  background-color: var(--card);
+  color: var(--text);
+}
+
+select option,
+select optgroup {
+  background-color: var(--bg);
+  color: var(--text);
+}
+
+select option:disabled {
+  color: var(--muted);
+}
+
 /* Theme-switcher active row (pure CSS — no React theme state). */
 html[data-theme="vibrant"] [data-theme-opt="vibrant"] .theme-opt-check,
 html[data-theme="vibrant-dark"] [data-theme-opt="vibrant-dark"] .theme-opt-check,
