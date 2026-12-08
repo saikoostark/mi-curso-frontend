@@ -1,7 +1,13 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Hls from "hls.js";
+
+/** A rendition in the transcoded ladder. */
+export interface HlsLevel {
+  height?: number;
+  bitrate?: number;
+}
 
 /**
  * The narrow surface of hls.js this player needs. Declaring it as an interface
@@ -13,9 +19,16 @@ export interface HlsEngine {
   loadSource(src: string): void;
   attachMedia(video: HTMLVideoElement): void;
   destroy(): void;
+  /** Optional: lets the player read the ladder and drive quality selection. */
+  on?(event: string, listener: () => void): void;
+  levels?: readonly HlsLevel[];
+  currentLevel?: number;
 }
 
 export type HlsEngineFactory = () => HlsEngine;
+
+/** `currentLevel = AUTO_LEVEL` hands control back to the adaptive logic. */
+export const AUTO_LEVEL = -1;
 
 /** Default engine: the real hls.js, worker enabled. */
 export function createHlsEngine(): HlsEngine {
@@ -30,8 +43,320 @@ export function playsHlsNatively(video: HTMLVideoElement): boolean {
 }
 
 /**
- * Themed HLS video player. SeaweedFS URLs are plain http(s) so <video> src is
- * fine — no next/image involved (see AGENTS.md media notes).
+ * Whether hls.js can run here: it streams through Media Source Extensions.
+ *
+ * iOS Safari has no MSE and is the one browser that genuinely needs the native
+ * HLS engine instead.
+ */
+export function supportsMse(): boolean {
+  return typeof window !== "undefined" && "MediaSource" in window;
+}
+
+/**
+ * Chooses between the native player and hls.js.
+ *
+ * `canPlayType` alone is not trustworthy: Chromium answers `"maybe"` for
+ * `application/vnd.apple.mpegurl` without demuxing HLS, so a positive answer
+ * made the player point `<video>` at the master playlist and never touch the
+ * transcoded ladder. Whenever MSE exists the engine wins, which is what keeps
+ * the adaptive renditions (and quality switching) in use.
+ */
+export function shouldPlayNatively(video: HTMLVideoElement): boolean {
+  return !supportsMse() && playsHlsNatively(video);
+}
+
+/**
+ * Whether the source is an HLS playlist. External lessons can carry a plain
+ * mp4/flv URL; hls.js cannot play those and would show an empty player, so
+ * they go to the <video> element directly.
+ */
+export function isHlsSource(src: string): boolean {
+  try {
+    return new URL(src, "http://localhost").pathname.toLowerCase().endsWith(".m3u8");
+  } catch {
+    return false;
+  }
+}
+
+export interface QualityOption {
+  level: number;
+  label: string;
+}
+
+function levelLabel(level: HlsLevel, index: number): string {
+  if (level.height && level.height > 0) {
+    return `${level.height}p`;
+  }
+  if (level.bitrate && level.bitrate > 0) {
+    return `${Math.round(level.bitrate / 1000)} kbps`;
+  }
+  return `Level ${index + 1}`;
+}
+
+/**
+ * Turns the engine ladder into menu entries, highest quality first. Two
+ * renditions of the same height collapse into one entry so the menu stays
+ * short (the first one of that height is used).
+ */
+export function qualityOptions(levels: readonly HlsLevel[]): QualityOption[] {
+  const seen = new Set<string>();
+  const options: QualityOption[] = [];
+  levels.forEach((level, index) => {
+    const label = levelLabel(level, index);
+    if (seen.has(label)) {
+      return;
+    }
+    seen.add(label);
+    options.push({ level: index, label });
+  });
+  return options.sort((a, b) => {
+    const heightA = levels[a.level]?.height ?? 0;
+    const heightB = levels[b.level]?.height ?? 0;
+    if (heightA !== heightB) {
+      return heightB - heightA;
+    }
+    return b.level - a.level;
+  });
+}
+
+/** `65` -> `1:05`, `3725` -> `1:02:05`. */
+export function formatTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) {
+    return "0:00";
+  }
+  const total = Math.floor(seconds);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const rest = total % 60;
+  const mm = hours > 0 ? String(minutes).padStart(2, "0") : String(minutes);
+  return `${hours > 0 ? `${hours}:` : ""}${mm}:${String(rest).padStart(2, "0")}`;
+}
+
+/**
+ * How the page arranges the player and the lesson list:
+ * `split` puts the list beside the video, `stage` puts it below a wide video.
+ */
+export type HlsPlayerLayout = "split" | "stage";
+
+const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2];
+
+const HIDE_DELAY_MS = 2800;
+
+/* ----------------------------------------------------------------- icons */
+
+function PlayIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="size-5">
+      <path d="M8 5.14v13.72a1 1 0 0 0 1.54.84l10.3-6.86a1 1 0 0 0 0-1.68L9.54 4.3A1 1 0 0 0 8 5.14Z" />
+    </svg>
+  );
+}
+
+function PauseIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="size-5">
+      <rect x="6" y="4.5" width="4" height="15" rx="1.2" />
+      <rect x="14" y="4.5" width="4" height="15" rx="1.2" />
+    </svg>
+  );
+}
+
+function BackIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true" className="size-5">
+      <path d="M3 12a9 9 0 1 0 3-6.7" strokeLinecap="round" />
+      <path d="M3 4.5V10h5.5" strokeLinecap="round" strokeLinejoin="round" />
+      <text x="12" y="15.5" textAnchor="middle" fontSize="7" fill="currentColor" stroke="none">10</text>
+    </svg>
+  );
+}
+
+function ForwardIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true" className="size-5">
+      <path d="M21 12a9 9 0 1 1-3-6.7" strokeLinecap="round" />
+      <path d="M21 4.5V10h-5.5" strokeLinecap="round" strokeLinejoin="round" />
+      <text x="12" y="15.5" textAnchor="middle" fontSize="7" fill="currentColor" stroke="none">10</text>
+    </svg>
+  );
+}
+
+function VolumeIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true" className="size-5">
+      <path d="M11 5 6.5 8.5H3.5v7h3L11 19V5Z" strokeLinejoin="round" fill="currentColor" />
+      <path d="M15 9.2a4 4 0 0 1 0 5.6" strokeLinecap="round" />
+      <path d="M17.8 6.5a8 8 0 0 1 0 11" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function MutedIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true" className="size-5">
+      <path d="M11 5 6.5 8.5H3.5v7h3L11 19V5Z" strokeLinejoin="round" fill="currentColor" />
+      <path d="m15 9.5 4.5 5m0-5-4.5 5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function ExpandIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true" className="size-5">
+      <path d="M9 4H4v5M15 4h5v5M15 20h5v-5M9 20H4v-5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function ShrinkIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true" className="size-5">
+      <path d="M4 9h5V4M20 9h-5V4M20 15h-5v5M4 15h5v5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** Wide video with the lesson list below it. */
+function StageLayoutIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true" className="size-5">
+      <rect x="3" y="4" width="18" height="10" rx="2" />
+      <path d="M3 18h18" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Video beside the lesson list. */
+function SplitLayoutIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true" className="size-5">
+      <rect x="3" y="4" width="12" height="16" rx="2" />
+      <path d="M18 5.5v13" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function PiPIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true" className="size-5">
+      <rect x="3" y="5" width="18" height="14" rx="2.5" />
+      <rect x="12" y="11" width="6.5" height="5.5" rx="1.2" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+/* --------------------------------------------------------- control pieces */
+
+const controlButton =
+  "grid size-9 place-items-center rounded-lg text-white/90 transition hover:bg-white/15 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70";
+
+/** Small popup menu that opens above a control button, themed like the app. */
+function ControlMenu({
+  label,
+  value,
+  options,
+  onSelect,
+  onOpenChange,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onSelect: (value: string) => void;
+  onOpenChange?: (open: boolean) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const onOpenChangeRef = useRef(onOpenChange);
+
+  // Keep the latest callback without re-running the notify effect on every
+  // parent render (an unstable callback would otherwise count the menu twice).
+  useEffect(() => {
+    onOpenChangeRef.current = onOpenChange;
+  });
+
+  useEffect(() => {
+    onOpenChangeRef.current?.(open);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const onDocDown = (event: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={wrapRef} className="relative">
+      <button
+        type="button"
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+        className={`${controlButton} w-auto px-2 text-xs font-bold`}
+      >
+        {value}
+      </button>
+      {open && (
+        <div
+          role="menu"
+          aria-label={label}
+          className="absolute right-0 bottom-full z-30 mb-2 w-36 rounded-xl border border-[var(--line)] bg-[var(--bg)] p-1 shadow-2xl shadow-black/40"
+        >
+          {options.map((option) => {
+            // `value` is the visible label ("Auto", "720p", "1×"), so compare
+            // both the label and the raw value.
+            const active = option.label === value || option.value === value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                role="menuitemradio"
+                aria-checked={active}
+                onClick={() => {
+                  onSelect(option.value);
+                  setOpen(false);
+                }}
+                className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold transition hover:bg-[var(--accent)]/10 ${
+                  active ? "text-[var(--accent)]" : "text-[var(--text)]"
+                }`}
+              >
+                <span>{option.label}</span>
+                {active ? <span aria-hidden="true">✓</span> : null}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ----------------------------------------------------------------- player */
+
+/**
+ * Themed HLS video player with fully custom controls.
+ *
+ * The <video> element carries no `controls` attribute: play/pause, seek,
+ * volume, speed, quality, picture-in-picture and fullscreen are all drawn by
+ * this component from the app theme tokens (--accent, --line, --bg). SeaweedFS
+ * URLs are plain http(s) so <video> src is fine — no next/image involved (see
+ * AGENTS.md media notes).
  *
  * `createEngine` is a composition seam: callers keep the default hls.js engine,
  * while tests (or a future source type) can inject another implementation.
@@ -39,38 +364,566 @@ export function playsHlsNatively(video: HTMLVideoElement): boolean {
 export function HlsPlayer({
   src,
   title,
+  layout,
+  onToggleLayout,
   createEngine = createHlsEngine,
 }: {
   src: string;
   title?: string;
+  /** Current page layout, mirrored by the layout button when it is shown. */
+  layout?: HlsPlayerLayout;
+  /** When set, the control bar draws a layout toggle button. */
+  onToggleLayout?: () => void;
   createEngine?: HlsEngineFactory;
 }) {
+  const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const engineRef = useRef<HlsEngine | null>(null);
+
+  const [levels, setLevels] = useState<readonly HlsLevel[]>([]);
+  const [selectedLevel, setSelectedLevel] = useState<number>(AUTO_LEVEL);
+
+  const [playing, setPlaying] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const [duration, setDuration] = useState(0);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [buffered, setBuffered] = useState(0);
+  const [volume, setVolume] = useState(1);
+  const [muted, setMuted] = useState(false);
+  const [rate, setRate] = useState(1);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [pipSupported, setPipSupported] = useState(false);
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [openMenus, setOpenMenus] = useState(0);
+
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const holdControls = useRef(false);
+
+  useEffect(() => {
+    holdControls.current = openMenus > 0;
+  }, [openMenus]);
+
+  const scheduleHide = useCallback(() => {
+    if (hideTimer.current) {
+      clearTimeout(hideTimer.current);
+    }
+    hideTimer.current = setTimeout(() => {
+      const video = videoRef.current;
+      if (holdControls.current || !video || video.paused) {
+        return;
+      }
+      setControlsVisible(false);
+    }, HIDE_DELAY_MS);
+  }, []);
+
+  const wake = useCallback(() => {
+    setControlsVisible(true);
+    scheduleHide();
+  }, [scheduleHide]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (video) {
+      setPipSupported(typeof video.requestPictureInPicture === "function");
+    }
+  }, []);
+
+  /* ------------------------------------------------------ source + engine */
 
   useEffect(() => {
     const video = videoRef.current;
     if (!video) {
       return;
     }
-    if (playsHlsNatively(video)) {
+    engineRef.current = null;
+    setLevels([]);
+    setSelectedLevel(AUTO_LEVEL);
+    setCurrentTime(0);
+    setDuration(0);
+    setBuffered(0);
+
+    if (!isHlsSource(src) || shouldPlayNatively(video)) {
       video.src = src;
       return;
     }
     const engine = createEngine();
+    engineRef.current = engine;
+    engine.on?.(Hls.Events.MANIFEST_PARSED, () => {
+      setLevels(engine.levels ? [...engine.levels] : []);
+    });
     engine.attachMedia(video);
     engine.loadSource(src);
     return () => {
+      engineRef.current = null;
       engine.destroy();
     };
   }, [src, createEngine]);
 
+  /* --------------------------------------------------------- media events */
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) {
+      return;
+    }
+
+    const syncTime = () => setCurrentTime(video.currentTime);
+    const syncDuration = () => {
+      if (Number.isFinite(video.duration)) {
+        setDuration(video.duration);
+      }
+    };
+    const syncVolume = () => {
+      setVolume(video.volume);
+      setMuted(video.muted);
+    };
+    const syncProgress = () => {
+      let end = 0;
+      for (let index = 0; index < video.buffered.length; index += 1) {
+        end = Math.max(end, video.buffered.end(index));
+      }
+      setBuffered(end);
+    };
+    const onPlay = () => {
+      setPlaying(true);
+      scheduleHide();
+    };
+    const onPause = () => {
+      setPlaying(false);
+      setWaiting(false);
+      setControlsVisible(true);
+    };
+    const onWaiting = () => setWaiting(true);
+    const onPlaying = () => setWaiting(false);
+    const onRate = () => setRate(video.playbackRate);
+
+    video.addEventListener("play", onPlay);
+    video.addEventListener("pause", onPause);
+    video.addEventListener("timeupdate", syncTime);
+    video.addEventListener("durationchange", syncDuration);
+    video.addEventListener("loadedmetadata", syncDuration);
+    video.addEventListener("volumechange", syncVolume);
+    video.addEventListener("progress", syncProgress);
+    video.addEventListener("waiting", onWaiting);
+    video.addEventListener("playing", onPlaying);
+    video.addEventListener("seeked", syncProgress);
+    video.addEventListener("ratechange", onRate);
+
+    return () => {
+      video.removeEventListener("play", onPlay);
+      video.removeEventListener("pause", onPause);
+      video.removeEventListener("timeupdate", syncTime);
+      video.removeEventListener("durationchange", syncDuration);
+      video.removeEventListener("loadedmetadata", syncDuration);
+      video.removeEventListener("volumechange", syncVolume);
+      video.removeEventListener("progress", syncProgress);
+      video.removeEventListener("waiting", onWaiting);
+      video.removeEventListener("playing", onPlaying);
+      video.removeEventListener("seeked", syncProgress);
+      video.removeEventListener("ratechange", onRate);
+    };
+  }, [scheduleHide]);
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      setFullscreen(document.fullscreenElement === containerRef.current);
+    };
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    return () => document.removeEventListener("fullscreenchange", onFullscreenChange);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (hideTimer.current) {
+        clearTimeout(hideTimer.current);
+      }
+    };
+  }, []);
+
+  /* ------------------------------------------------------------ behaviour */
+
+  const togglePlay = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) {
+      return;
+    }
+    if (video.paused) {
+      const started = video.play();
+      if (started && typeof started.catch === "function") {
+        started.catch(() => setPlaying(false));
+      }
+    } else {
+      video.pause();
+    }
+    wake();
+  }, [wake]);
+
+  const seekBy = useCallback((delta: number) => {
+    const video = videoRef.current;
+    if (!video) {
+      return;
+    }
+    const limit = Number.isFinite(video.duration) ? video.duration : video.currentTime + delta;
+    video.currentTime = Math.min(Math.max(video.currentTime + delta, 0), limit);
+    setCurrentTime(video.currentTime);
+    wake();
+  }, [wake]);
+
+  const seekTo = useCallback((time: number) => {
+    const video = videoRef.current;
+    if (!video) {
+      return;
+    }
+    video.currentTime = time;
+    setCurrentTime(time);
+  }, []);
+
+  const changeVolume = useCallback((next: number) => {
+    const video = videoRef.current;
+    if (!video) {
+      return;
+    }
+    video.volume = next;
+    video.muted = next === 0;
+    setVolume(next);
+    setMuted(next === 0);
+  }, []);
+
+  const toggleMute = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) {
+      return;
+    }
+    video.muted = !video.muted;
+    if (!video.muted && video.volume === 0) {
+      video.volume = 0.5;
+      setVolume(0.5);
+    }
+    setMuted(video.muted);
+    wake();
+  }, [wake]);
+
+  const chooseLevel = useCallback((level: number) => {
+    const engine = engineRef.current;
+    setSelectedLevel(level);
+    if (engine) {
+      engine.currentLevel = level;
+    }
+  }, []);
+
+  const chooseRate = useCallback((next: number) => {
+    const video = videoRef.current;
+    if (!video) {
+      return;
+    }
+    video.playbackRate = next;
+    setRate(next);
+  }, []);
+
+  const toggleFullscreen = useCallback(async () => {
+    const container = containerRef.current;
+    if (!container) {
+      return;
+    }
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        return;
+      }
+      if (container.requestFullscreen) {
+        await container.requestFullscreen();
+        return;
+      }
+      // iPhone Safari has no element fullscreen; the video element is the only
+      // player it can expand. Every other browser draws the themed container.
+      const video = videoRef.current as
+        | (HTMLVideoElement & { webkitEnterFullscreen?: () => void })
+        | null;
+      video?.webkitEnterFullscreen?.();
+    } catch {
+      /* the browser refused (permissions, iOS video element) — ignore */
+    }
+  }, []);
+
+  const togglePip = useCallback(async () => {
+    const video = videoRef.current;
+    if (!video || typeof video.requestPictureInPicture !== "function") {
+      return;
+    }
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+      } else {
+        await video.requestPictureInPicture();
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) {
+      return;
+    }
+    switch (event.key) {
+      case " ":
+      case "k":
+        event.preventDefault();
+        togglePlay();
+        break;
+      case "ArrowRight":
+        event.preventDefault();
+        seekBy(5);
+        break;
+      case "ArrowLeft":
+        event.preventDefault();
+        seekBy(-5);
+        break;
+      case "ArrowUp":
+        event.preventDefault();
+        changeVolume(Math.min(1, (videoRef.current?.volume ?? 1) + 0.1));
+        wake();
+        break;
+      case "ArrowDown":
+        event.preventDefault();
+        changeVolume(Math.max(0, (videoRef.current?.volume ?? 1) - 0.1));
+        wake();
+        break;
+      case "m":
+        toggleMute();
+        break;
+      case "f":
+        void toggleFullscreen();
+        break;
+      default:
+        return;
+    }
+  };
+
+  const options = qualityOptions(levels);
+  const qualityValue =
+    selectedLevel === AUTO_LEVEL
+      ? "Auto"
+      : options.find((option) => option.level === selectedLevel)?.label ?? "Auto";
+  const activeVolume = muted ? 0 : volume;
+  const playedPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+  const bufferedPercent = duration > 0 ? Math.min(100, (buffered / duration) * 100) : 0;
+
+  const rateOptions = PLAYBACK_RATES.map((value) => ({
+    value: String(value),
+    label: `${value}×`,
+  }));
+
   return (
-    <video
-      ref={videoRef}
-      controls
-      playsInline
-      aria-label={title}
-      className="aspect-video w-full rounded-xl bg-black"
-    />
+    <div
+      ref={containerRef}
+      tabIndex={0}
+      role="group"
+      aria-label={title ? `${title} player` : "Video player"}
+      onKeyDown={onKeyDown}
+      onPointerMove={wake}
+      onPointerLeave={() => {
+        if (playing && openMenus === 0) {
+          setControlsVisible(false);
+        }
+      }}
+      onPointerDown={(event) => {
+        event.currentTarget.focus({ preventScroll: true });
+        wake();
+      }}
+      className="group relative aspect-video w-full overflow-hidden rounded-xl bg-black text-white outline-none select-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] [&:fullscreen]:aspect-auto [&:fullscreen]:rounded-none"
+    >
+      <video
+        ref={videoRef}
+        playsInline
+        aria-label={title}
+        onClick={togglePlay}
+        onDoubleClick={() => void toggleFullscreen()}
+        className="size-full cursor-pointer object-contain"
+      />
+
+      {/* Buffering spinner */}
+      {waiting && (
+        <div className="pointer-events-none absolute inset-0 grid place-items-center">
+          <span
+            className="size-10 animate-spin rounded-full border-2 border-white/25 border-t-[var(--accent)]"
+            aria-hidden="true"
+          />
+        </div>
+      )}
+
+      {/* Big play button when paused */}
+      {!playing && !waiting && (
+        <button
+          type="button"
+          aria-label="Play video"
+          onClick={togglePlay}
+          className="absolute inset-0 grid place-items-center focus:outline-none"
+        >
+          <span className="grid size-16 place-items-center rounded-full bg-gradient-to-br from-[var(--accent)] to-[var(--accent-2)] text-[var(--on-accent)] shadow-xl shadow-black/50 transition group-hover:scale-105">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="size-7 translate-x-0.5">
+              <path d="M8 5.14v13.72a1 1 0 0 0 1.54.84l10.3-6.86a1 1 0 0 0 0-1.68L9.54 4.3A1 1 0 0 0 8 5.14Z" />
+            </svg>
+          </span>
+        </button>
+      )}
+
+      {/* Title strip */}
+      {title ? (
+        <div
+          className={`pointer-events-none absolute inset-x-0 top-0 z-10 bg-gradient-to-b from-black/80 to-transparent px-4 pt-3 pb-8 transition-opacity duration-300 ${
+            controlsVisible ? "opacity-100" : "opacity-0"
+          }`}
+        >
+          <p className="truncate text-sm font-semibold">{title}</p>
+        </div>
+      ) : null}
+
+      {/* Control bar */}
+      <div
+        className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-3 pt-10 pb-2 transition-opacity duration-300 ${
+          controlsVisible ? "opacity-100" : "pointer-events-none opacity-0"
+        }`}
+      >
+        {/* Seek bar */}
+        <div className="relative flex h-4 items-center">
+          <div className="pointer-events-none absolute inset-x-0 h-1 overflow-hidden rounded-full bg-white/25">
+            <div
+              className="absolute inset-y-0 left-0 bg-white/35"
+              style={{ width: `${bufferedPercent}%` }}
+            />
+            <div
+              className="absolute inset-y-0 left-0 bg-gradient-to-r from-[var(--accent)] to-[var(--accent-2)]"
+              style={{ width: `${playedPercent}%` }}
+            />
+          </div>
+          <input
+            type="range"
+            aria-label="Seek"
+            min={0}
+            max={duration || 0}
+            step={0.1}
+            value={Math.min(currentTime, duration || 0)}
+            onChange={(event) => seekTo(Number(event.target.value))}
+            onPointerDown={wake}
+            className="relative z-10 h-4 w-full cursor-pointer appearance-none bg-transparent [&::-moz-range-thumb]:size-3.5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-white [&::-webkit-slider-runnable-track]:h-4 [&::-webkit-slider-runnable-track]:bg-transparent [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow"
+          />
+        </div>
+
+        {/* Buttons */}
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            aria-label={playing ? "Pause" : "Play"}
+            onClick={togglePlay}
+            className={controlButton}
+          >
+            {playing ? <PauseIcon /> : <PlayIcon />}
+          </button>
+          <button
+            type="button"
+            aria-label="Back 10 seconds"
+            onClick={() => seekBy(-10)}
+            className={`${controlButton} hidden sm:grid`}
+          >
+            <BackIcon />
+          </button>
+          <button
+            type="button"
+            aria-label="Forward 10 seconds"
+            onClick={() => seekBy(10)}
+            className={`${controlButton} hidden sm:grid`}
+          >
+            <ForwardIcon />
+          </button>
+
+          <div className="group/volume flex items-center">
+            <button
+              type="button"
+              aria-label={muted || volume === 0 ? "Unmute" : "Mute"}
+              onClick={toggleMute}
+              className={controlButton}
+            >
+              {muted || volume === 0 ? <MutedIcon /> : <VolumeIcon />}
+            </button>
+            <input
+              type="range"
+              aria-label="Volume"
+              min={0}
+              max={1}
+              step={0.05}
+              value={activeVolume}
+              onChange={(event) => changeVolume(Number(event.target.value))}
+              className="h-1 w-0 cursor-pointer appearance-none bg-transparent opacity-0 transition-all duration-200 group-focus-within/volume:w-16 group-focus-within/volume:opacity-100 group-hover/volume:w-16 group-hover/volume:opacity-100 [&::-moz-range-thumb]:size-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-white [&::-webkit-slider-runnable-track]:h-1 [&::-webkit-slider-runnable-track]:rounded-full [&::-webkit-slider-runnable-track]:bg-white/35 [&::-webkit-slider-thumb]:size-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white"
+            />
+          </div>
+
+          <span className="ml-1 text-xs font-semibold tabular-nums text-white/85">
+            {formatTime(currentTime)}
+            <span className="text-white/50"> / {formatTime(duration)}</span>
+          </span>
+
+          <div className="ml-auto flex items-center gap-1">
+            <div className="hidden sm:block">
+              <ControlMenu
+                label="Playback speed"
+                value={`${rate}×`}
+                options={rateOptions}
+                onSelect={(value) => chooseRate(Number(value))}
+                onOpenChange={(open) => setOpenMenus((count) => Math.max(0, count + (open ? 1 : -1)))}
+              />
+            </div>
+            {options.length > 1 && (
+              <ControlMenu
+                label="Video quality"
+                value={qualityValue}
+                options={[
+                  { value: String(AUTO_LEVEL), label: "Auto" },
+                  ...options.map((option) => ({
+                    value: String(option.level),
+                    label: option.label,
+                  })),
+                ]}
+                onSelect={(value) => chooseLevel(Number(value))}
+                onOpenChange={(open) => setOpenMenus((count) => Math.max(0, count + (open ? 1 : -1)))}
+              />
+            )}
+            {onToggleLayout ? (
+              <button
+                type="button"
+                aria-label="Change layout"
+                title={
+                  layout === "split"
+                    ? "Make the video full width"
+                    : "Put the lessons beside the video"
+                }
+                onClick={onToggleLayout}
+                className={`${controlButton} hidden md:grid`}
+              >
+                {layout === "split" ? <SplitLayoutIcon /> : <StageLayoutIcon />}
+              </button>
+            ) : null}
+            {pipSupported && (
+              <button
+                type="button"
+                aria-label="Picture in picture"
+                onClick={() => void togglePip()}
+                className={`${controlButton} hidden sm:grid`}
+              >
+                <PiPIcon />
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label={fullscreen ? "Exit full screen" : "Full screen"}
+              onClick={() => void toggleFullscreen()}
+              className={controlButton}
+            >
+              {fullscreen ? <ShrinkIcon /> : <ExpandIcon />}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
