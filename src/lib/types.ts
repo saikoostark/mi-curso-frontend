@@ -262,6 +262,8 @@ export interface LessonView {
   videoSource?: 'managed' | 'external' | null;
   videoAccess?: 'unlocked' | 'locked' | 'unavailable' | 'insecure';
   videoUrl: string | null;
+  /** Uploaded thumbnail, else the poster cut from the video; null when neither. */
+  thumbnailUrl?: string | null;
   durationSeconds: number | null;
   isPreview: boolean;
   attachments: LessonAttachmentView[];
@@ -344,6 +346,7 @@ export interface CreateLessonInput {
   description?: string | null;
   videoUrl?: string | null;
   videoAssetId?: string | null;
+  thumbnailUrl?: string | null;
   durationSeconds?: number | null;
   isPreview?: boolean;
 }
@@ -353,6 +356,7 @@ export interface UpdateLessonInput {
   description?: string | null;
   videoUrl?: string | null;
   videoAssetId?: string | null;
+  thumbnailUrl?: string | null;
   durationSeconds?: number | null;
   isPreview?: boolean;
 }

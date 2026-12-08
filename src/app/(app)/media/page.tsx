@@ -6,7 +6,6 @@ import { toast } from "sonner";
 import { ApiError, api } from "@/lib/api";
 import type { MediaAssetView, MediaKind } from "@/lib/types";
 import { Pager } from "@/components/pager";
-import { UploadDialog } from "@/components/upload-dialog";
 import { Dialog } from "@/components/dialog";
 import { btn, cardCls, chipCls, inputCls } from "@/lib/ui";
 
@@ -31,7 +30,6 @@ export default function MediaPage() {
   const [kind, setKind] = useState<MediaKind | "">("");
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
-  const [uploadOpen, setUploadOpen] = useState(false);
   const [deleting, setDeleting] = useState<MediaAssetView | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -112,12 +110,11 @@ export default function MediaPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-tight">
-            Media library
+            Media progress
           </h1>
           <p className="mt-1 text-sm text-[var(--muted)]">
-            A reusable library: uploads here can be used by any lesson. You can
-            also upload straight from a course cover, your profile or a lesson
-            — the file lands here anyway.
+            Every file you upload from a lesson, a course cover or your profile
+            shows up here. Watch the splitting step until it is ready.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -134,9 +131,6 @@ export default function MediaPage() {
             <option value="image">Image</option>
             <option value="file">File</option>
           </select>
-          <button className={btn("primary")} onClick={() => setUploadOpen(true)}>
-            Upload
-          </button>
         </div>
       </div>
 
@@ -148,15 +142,8 @@ export default function MediaPage() {
             Nothing uploaded yet
           </p>
           <p className="mt-2 text-sm text-[var(--muted)]">
-            Files uploaded from a lesson, a course cover or your profile also
-            appear here, ready to be reused.
+            Upload a video or a file from a lesson and its progress shows here.
           </p>
-          <button
-            className={btn("primary", "mt-6")}
-            onClick={() => setUploadOpen(true)}
-          >
-            Upload your first file
-          </button>
         </div>
       ) : (
         <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -204,12 +191,6 @@ export default function MediaPage() {
       )}
 
       <Pager page={page} totalPages={totalPages} onChange={setPage} />
-
-      <UploadDialog
-        open={uploadOpen}
-        onClose={() => setUploadOpen(false)}
-        onUploaded={() => void load()}
-      />
 
       <Dialog
         open={deleting !== null}

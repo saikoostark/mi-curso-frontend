@@ -6,14 +6,9 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ApiError, api, idempotencyKey } from "@/lib/api";
 import { useSession } from "@/lib/auth/session";
-import type {
-  CourseView,
-  CurriculumView,
-  LessonView,
-  WalletView,
-} from "@/lib/types";
+import type { CourseView, CurriculumView, WalletView } from "@/lib/types";
 import { Dialog } from "@/components/dialog";
-import { HlsPlayer } from "@/components/hls-player";
+import { CurriculumAccordion } from "@/components/curriculum-accordion";
 import { btn, cardCls, chipCls } from "@/lib/ui";
 import { formatPrice, ownerName } from "@/lib/course";
 import { formatUsdCents, publishWalletBalance } from "@/lib/wallet";
@@ -28,7 +23,6 @@ export default function CourseDetailPage({
   const [course, setCourse] = useState<CourseView | null>(null);
   const [curriculum, setCurriculum] = useState<CurriculumView | null>(null);
   const [notFound, setNotFound] = useState(false);
-  const [playing, setPlaying] = useState<LessonView | null>(null);
   const [checkout, setCheckout] = useState<{ key: string } | null>(null);
   const [wallet, setWallet] = useState<WalletView | null>(null);
   const [checkingOut, setCheckingOut] = useState(false);
@@ -81,10 +75,6 @@ export default function CourseDetailPage({
   const hours = curriculum
     ? Math.round(curriculum.totalDurationSeconds / 3600)
     : null;
-
-  function lessonPlayable(lesson: LessonView): boolean {
-    return Boolean(lesson.videoUrl) && (canWatch || lesson.isPreview);
-  }
 
   const isFree = course.priceCents === 0;
 
@@ -235,66 +225,14 @@ export default function CourseDetailPage({
 
       {curriculum && curriculum.sections.length > 0 ? (
         <section className="mt-12">
-          <h2 className="font-[family-name:var(--font-display)] text-2xl font-extrabold tracking-tight">
-            Curriculum
-          </h2>
-          <div className="mt-6 space-y-4">
-            {curriculum.sections.map((section, si) => (
-              <div key={section.id} className={`${cardCls} p-6`}>
-                <h3 className="font-[family-name:var(--font-display)] text-lg font-bold">
-                  <span className="mr-2 text-[var(--accent)]">
-                    {String(si + 1).padStart(2, "0")}
-                  </span>
-                  {section.title}
-                </h3>
-                <ul className="mt-3 divide-y divide-[var(--line)]">
-                  {section.lessons.map((lesson) => (
-                    <li
-                      key={lesson.id}
-                      className="flex items-center justify-between gap-4 py-2.5 text-sm"
-                    >
-                      <span className="flex items-center gap-2">
-                        <span className="text-[var(--muted)]">
-                          {lesson.title}
-                        </span>
-                        {lesson.isPreview ? (
-                          <span className="rounded-full bg-[var(--accent)]/15 px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">
-                            PREVIEW
-                          </span>
-                        ) : null}
-                      </span>
-                      <span className="flex items-center gap-3 text-[var(--muted)]">
-                        {lesson.durationSeconds
-                          ? `${Math.round(lesson.durationSeconds / 60)} min`
-                          : ""}
-                        {lessonPlayable(lesson) ? (
-                          <button
-                            type="button"
-                            className="font-bold text-[var(--accent)] hover:underline"
-                            onClick={() => setPlaying(lesson)}
-                          >
-                            Watch
-                          </button>
-                        ) : null}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
+          <CurriculumAccordion
+            curriculum={curriculum}
+            canAccessContent={canWatch}
+            coverImageUrl={course.coverImageUrl}
+            hrefFor={(lesson) => `/courses/${courseId}/lessons/${lesson.id}`}
+          />
         </section>
       ) : null}
-
-      <Dialog
-        open={playing !== null}
-        title={playing?.title ?? ""}
-        onClose={() => setPlaying(null)}
-      >
-        {playing?.videoUrl ? (
-          <HlsPlayer src={playing.videoUrl} title={playing.title} />
-        ) : null}
-      </Dialog>
       <Dialog
         open={checkout !== null}
         title={isFree ? "Enroll for free" : "Confirm purchase"}

@@ -40,7 +40,6 @@ export default function CurriculumPage() {
   const [renameErrors, setRenameErrors] = useState<FieldErrors>({});
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
-  const [videos, setVideos] = useState<MediaAssetView[] | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -150,20 +149,6 @@ export default function CurriculumPage() {
 
   function openLesson(sectionId: string, lesson: LessonView | null) {
     setDraft({ sectionId, lesson });
-    if (videos === null) {
-      void (async () => {
-        try {
-          const data = await api.listMedia({ kind: "video", limit: 100 });
-          setVideos(
-            data.page.filter(
-              (asset) => asset.status === "ready" && asset.playbackUrl,
-            ),
-          );
-        } catch {
-          setVideos([]);
-        }
-      })();
-    }
   }
 
   return (
@@ -420,7 +405,6 @@ export default function CurriculumPage() {
           courseId={courseId}
           sectionId={draft.sectionId}
           lesson={draft.lesson}
-          videos={videos ?? []}
           onClose={() => setDraft(null)}
           onSaved={() => {
             setDraft(null);
@@ -474,64 +458,29 @@ function LessonDialog({
   courseId,
   sectionId,
   lesson,
-  videos,
   onClose,
   onSaved,
 }: {
   courseId: string;
   sectionId: string;
   lesson: LessonView | null;
-  videos: MediaAssetView[];
   onClose: () => void;
   onSaved: () => void;
 }) {
   const [title, setTitle] = useState(lesson?.title ?? "");
   const [description, setDescription] = useState(lesson?.description ?? "");
-  const [assetId, setAssetId] = useState(lesson?.videoAssetId ?? "");
-  const [uploadedVideos, setUploadedVideos] = useState<MediaAssetView[]>([]);
+  /** Video uploaded in this dialog; null keeps the lesson's current video. */
+  const [videoAsset, setVideoAsset] = useState<MediaAssetView | null>(null);
+  const [thumbnailUrl, setThumbnailUrl] = useState(lesson?.thumbnailUrl ?? "");
   const [attachments, setAttachments] = useState<LessonAttachmentView[]>(
     lesson?.attachments ?? [],
   );
   const [pendingAssets, setPendingAssets] = useState<MediaAssetView[]>([]);
-  const [fileLibrary, setFileLibrary] = useState<MediaAssetView[]>([]);
-  const [libraryPick, setLibraryPick] = useState("");
   const [isPreview, setIsPreview] = useState(lesson?.isPreview ?? false);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [busy, setBusy] = useState(false);
   const [videoBusy, setVideoBusy] = useState(false);
   const [videoStatus, setVideoStatus] = useState("");
-
-  // The prop arrives once the studio loads the library; uploads join it here.
-  const library = [
-    ...uploadedVideos,
-    ...videos.filter(
-      (video) => !uploadedVideos.some((item) => item.id === video.id),
-    ),
-  ];
-
-  // The library picker is a shortcut; uploading directly works without it.
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const data = await api.listMedia({ limit: 100 });
-        if (!cancelled) {
-          setFileLibrary(
-            data.page.filter(
-              (asset) => asset.status === "ready" && asset.kind !== "video",
-            ),
-          );
-        }
-      } catch {
-        if (!cancelled) {
-          setFileLibrary([]);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   function lessonFrom(data: CurriculumView, id: string): LessonView | null {
     for (const section of data.sections) {
@@ -558,11 +507,7 @@ function LessonDialog({
       if (asset.status !== "ready" || !asset.playbackUrl) {
         throw new Error(asset.errorMessage ?? "Transcoding failed.");
       }
-      setUploadedVideos((prev) => [
-        asset,
-        ...prev.filter((a) => a.id !== asset.id),
-      ]);
-      setAssetId(asset.id);
+      setVideoAsset(asset);
       toast.success("Video ready — it will be saved with the lesson.");
     } catch (err) {
       toast.error(uploadErrorMessage(err));
@@ -621,13 +566,16 @@ function LessonDialog({
       return;
     }
     setBusy(true);
-    const chosen = library.find((v) => v.id === assetId);
-    const videoFields = assetId
-      ? {
-          videoAssetId: assetId,
-          durationSeconds: chosen?.durationSeconds ?? null,
-        }
-      : {};
+    // An old lesson keeps its video and length unless a new one was uploaded.
+    const videoFields = {
+      thumbnailUrl: thumbnailUrl || null,
+      ...(videoAsset
+        ? {
+            videoAssetId: videoAsset.id,
+            durationSeconds: videoAsset.durationSeconds,
+          }
+        : {}),
+    };
     try {
       if (lesson) {
         await api.updateLesson(courseId, sectionId, lesson.id, {
@@ -690,26 +638,22 @@ function LessonDialog({
         </Field>
         <Field label="Video">
           <div className="space-y-2">
-            <select
-              className={inputCls}
-              value={assetId}
-              onChange={(e) => setAssetId(e.target.value)}
-              disabled={videoBusy}
-            >
-              <option value="">
-                {lesson?.videoUrl ? "Keep current video" : "— no video yet —"}
-              </option>
-              {library.map((video) => (
-                <option key={video.id} value={video.id}>
-                  {video.originalName}
-                </option>
-              ))}
-            </select>
             <div className="flex flex-wrap items-center gap-2">
+              <span className="min-w-0 flex-1 truncate text-xs text-[var(--muted)]">
+                {videoAsset
+                  ? `${videoAsset.originalName} — ready`
+                  : lesson?.hasVideo
+                    ? "Current video is kept."
+                    : "No video yet."}
+              </span>
               <label
                 className={`${btn("secondary", "cursor-pointer px-4 py-1.5 text-xs")} ${videoBusy ? "pointer-events-none opacity-60" : ""}`}
               >
-                {videoBusy ? videoStatus || "Uploading…" : "Upload video"}
+                {videoBusy
+                  ? videoStatus || "Uploading…"
+                  : lesson?.hasVideo || videoAsset
+                    ? "Replace video"
+                    : "Upload video"}
                 <input
                   type="file"
                   accept="video/*"
@@ -724,15 +668,48 @@ function LessonDialog({
                   }}
                 />
               </label>
-              <span className="text-xs text-[var(--muted)]">
-                Uploads stay here until transcoding finishes.
-              </span>
             </div>
             {videoBusy ? (
               <p className="text-xs text-[var(--muted)]">
-                Keep this dialog open while the video is processed.
+                Keep this dialog open while the video is processed. You can
+                upload the thumbnail while it runs.
               </p>
             ) : null}
+          </div>
+        </Field>
+
+        <Field label="Thumbnail (optional)">
+          <div className="space-y-2">
+            {thumbnailUrl ? (
+              <div className="flex items-center gap-3">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={thumbnailUrl}
+                  alt="Lesson thumbnail"
+                  className="h-16 w-28 rounded-lg border border-[var(--line)] object-cover"
+                />
+                <button
+                  type="button"
+                  className="text-xs font-bold text-red-500"
+                  onClick={() => setThumbnailUrl("")}
+                >
+                  Remove
+                </button>
+              </div>
+            ) : (
+              <p className="text-xs text-[var(--muted)]">
+                Leave it empty and a thumbnail is made from the video.
+              </p>
+            )}
+            <UploadButton
+              label={thumbnailUrl ? "Replace thumbnail" : "Upload thumbnail"}
+              accept="image/*"
+              onUploaded={(asset) => {
+                if (asset.publicUrl) {
+                  setThumbnailUrl(asset.publicUrl);
+                }
+              }}
+            />
           </div>
         </Field>
 
@@ -740,8 +717,8 @@ function LessonDialog({
           <div className="space-y-2">
             {attachments.length === 0 && pendingAssets.length === 0 ? (
               <p className="text-xs text-[var(--muted)]">
-                Slides, PDFs, images or any other file. Upload one here or
-                attach something already in your library.
+                Slides, PDFs, images or any other file. Upload them here, one
+                by one.
               </p>
             ) : (
               <ul className="space-y-1">
@@ -781,44 +758,10 @@ function LessonDialog({
                 ))}
               </ul>
             )}
-            <div className="flex flex-wrap items-center gap-2">
-              <UploadButton
-                label="Upload file"
-                onUploaded={(asset) => addAttachment(asset)}
-              />
-              {fileLibrary.length > 0 ? (
-                <>
-                  <select
-                    className={`${inputCls} w-auto max-w-[220px]`}
-                    value={libraryPick}
-                    onChange={(e) => setLibraryPick(e.target.value)}
-                  >
-                    <option value="">From library…</option>
-                    {fileLibrary.map((asset) => (
-                      <option key={asset.id} value={asset.id}>
-                        {asset.originalName}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    className={btn("secondary", "px-3 py-1.5 text-xs")}
-                    disabled={!libraryPick}
-                    onClick={() => {
-                      const asset = fileLibrary.find(
-                        (item) => item.id === libraryPick,
-                      );
-                      if (asset) {
-                        void addAttachment(asset);
-                      }
-                      setLibraryPick("");
-                    }}
-                  >
-                    Add
-                  </button>
-                </>
-              ) : null}
-            </div>
+            <UploadButton
+              label="Upload file"
+              onUploaded={(asset) => addAttachment(asset)}
+            />
             {!lesson && pendingAssets.length > 0 ? (
               <p className="text-xs text-[var(--muted)]">
                 These attach automatically when you save the lesson.
