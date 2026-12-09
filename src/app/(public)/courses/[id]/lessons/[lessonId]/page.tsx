@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ApiError, api } from "@/lib/api";
+import { useSession } from "@/lib/auth/session";
 import type { CourseView, CurriculumView, LessonView } from "@/lib/types";
 import { LessonWatch } from "@/components/lesson-watch";
+import { LessonComments } from "@/components/lesson-comments";
 import { btn, cardCls } from "@/lib/ui";
 
 /**
@@ -16,6 +18,7 @@ import { btn, cardCls } from "@/lib/ui";
  */
 export default function LessonWatchPage() {
   const params = useParams<{ id: string; lessonId: string }>();
+  const { status, user } = useSession();
   const courseId = params.id;
   const lessonId = params.lessonId;
 
@@ -25,6 +28,9 @@ export default function LessonWatchPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (status === "loading") {
+      return;
+    }
     let cancelled = false;
     (async () => {
       try {
@@ -47,7 +53,7 @@ export default function LessonWatchPage() {
     return () => {
       cancelled = true;
     };
-  }, [courseId]);
+  }, [courseId, status]);
 
   if (notFound) {
     return (
@@ -96,36 +102,48 @@ export default function LessonWatchPage() {
   const canWatch = Boolean(
     course.viewer?.isOwner || course.viewer?.canAccessContent,
   );
+  const commentProps = {
+    courseId: course.id,
+    lessonId: lesson.id,
+    canComment: course.viewer?.enrollmentStatus === "active",
+    currentUserId: user?.id ?? null,
+    canModerate: Boolean(course.viewer?.isOwner || user?.isSuperuser),
+  };
 
   // The API withholds the URL when the lesson is locked for this caller.
   if (!lesson.videoUrl) {
     return (
-      <div className={`${cardCls} px-8 py-16 text-center`}>
-        <h1 className="font-[family-name:var(--font-display)] text-2xl font-bold">
-          {lesson.title}
-        </h1>
-        <p className="mt-2 text-sm text-[var(--muted)]">
-          {error ?? "This lesson is not available to watch on your account."}
-        </p>
-        <Link
-          href={`/courses/${course.id}`}
-          className={btn("primary", "mt-6")}
-        >
-          Back to the course
-        </Link>
+      <div>
+        <div className={`${cardCls} px-8 py-16 text-center`}>
+          <h1 className="font-[family-name:var(--font-display)] text-2xl font-bold">
+            {lesson.title}
+          </h1>
+          <p className="mt-2 text-sm text-[var(--muted)]">
+            {error ?? "This lesson is not available to watch on your account."}
+          </p>
+          <Link
+            href={`/courses/${course.id}`}
+            className={btn("primary", "mt-6")}
+          >
+            Back to the course
+          </Link>
+        </div>
+        <LessonComments {...commentProps} />
       </div>
     );
   }
 
   return (
-    <LessonWatch
-      lesson={lesson}
-      curriculum={curriculum}
-      backHref={`/courses/${course.id}`}
-      courseTitle={course.title}
-      coverImageUrl={course.coverImageUrl}
-      canAccessContent={canWatch}
-      hrefFor={(item) => `/courses/${course.id}/lessons/${item.id}`}
-    />
+    <div>
+      <LessonWatch
+        lesson={lesson}
+        curriculum={curriculum}
+        course={course}
+        backHref={`/courses/${course.id}`}
+        canAccessContent={canWatch}
+        hrefFor={(item) => `/courses/${course.id}/lessons/${item.id}`}
+      />
+      <LessonComments {...commentProps} />
+    </div>
   );
 }

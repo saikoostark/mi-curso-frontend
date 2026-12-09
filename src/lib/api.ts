@@ -6,6 +6,7 @@ import type {
   AttributeView,
   AuditLogView,
   CatalogTree,
+  CourseCommentView,
   CourseView,
   CreateCatalogInput,
   CreateCourseInput,
@@ -21,6 +22,7 @@ import type {
   EnrollmentView,
   GroupDetail,
   GroupView,
+  LessonCommentView,
   LessonView,
   MediaAssetView,
   MediaKind,
@@ -29,6 +31,7 @@ import type {
   PendingEmailChange,
   PurchaseOutcome,
   PurchaseView,
+  RatingSummaryView,
   RestoreUserInput,
   SectionView,
   SessionData,
@@ -47,9 +50,43 @@ import type {
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000';
 
-/** Client-side `Idempotency-Key` for a single commerce command attempt. */
+/**
+ * Client-side `Idempotency-Key` for a single commerce command attempt.
+ *
+ * `crypto.randomUUID` only exists in secure contexts (HTTPS or localhost), so a
+ * plain-HTTP deployment falls back to `getRandomValues` and, when even that is
+ * unavailable, to `Math.random` with a timestamp prefix.
+ */
 export function idempotencyKey(): string {
-  return crypto.randomUUID();
+  const uuid = randomUuid();
+  return uuid ?? `key-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+/** Returns a v4 UUID when the runtime can produce one, else `null`. */
+function randomUuid(): string | null {
+  const cryptoApi = typeof globalThis === 'undefined' ? undefined : globalThis.crypto;
+  if (cryptoApi && typeof cryptoApi.randomUUID === 'function') {
+    try {
+      return cryptoApi.randomUUID();
+    } catch {
+      // Fall through to the byte-based generator.
+    }
+  }
+
+  if (cryptoApi && typeof cryptoApi.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    cryptoApi.getRandomValues(bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, '0'));
+    return (
+      `${hex.slice(0, 4).join('')}-${hex.slice(4, 6).join('')}-` +
+      `${hex.slice(6, 8).join('')}-${hex.slice(8, 10).join('')}-` +
+      `${hex.slice(10, 16).join('')}`
+    );
+  }
+
+  return null;
 }
 
 /** `localStorage` key holding the access token across page loads. */
@@ -353,6 +390,86 @@ export const api = {
 
   getCurriculum(courseId: string): Promise<CurriculumView> {
     return request<CurriculumView>(`/courses/${courseId}/curriculum`);
+  },
+
+  listCourseComments(
+    courseId: string,
+    page = 1,
+    limit = 25,
+  ): Promise<Page<CourseCommentView>> {
+    return request<Page<CourseCommentView>>(
+      `/courses/${courseId}/comments?page=${page}&limit=${limit}`,
+    );
+  },
+
+  createCourseComment(
+    courseId: string,
+    body: string,
+  ): Promise<CourseCommentView> {
+    return request<CourseCommentView>(`/courses/${courseId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({ body }),
+    });
+  },
+
+  deleteCourseComment(
+    courseId: string,
+    commentId: string,
+  ): Promise<MessageData> {
+    return request<MessageData>(
+      `/courses/${courseId}/comments/${commentId}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  getCourseRating(courseId: string): Promise<RatingSummaryView> {
+    return request<RatingSummaryView>(`/courses/${courseId}/ratings`);
+  },
+
+  rateCourse(courseId: string, rating: number): Promise<RatingSummaryView> {
+    return request<RatingSummaryView>(`/courses/${courseId}/ratings`, {
+      method: 'PUT',
+      body: JSON.stringify({ rating }),
+    });
+  },
+
+  deleteCourseRating(courseId: string): Promise<RatingSummaryView> {
+    return request<RatingSummaryView>(`/courses/${courseId}/ratings`, {
+      method: 'DELETE',
+    });
+  },
+
+  listLessonComments(
+    courseId: string,
+    lessonId: string,
+    page = 1,
+    limit = 25,
+  ): Promise<Page<LessonCommentView>> {
+    return request<Page<LessonCommentView>>(
+      `/courses/${courseId}/lessons/${lessonId}/comments?page=${page}&limit=${limit}`,
+    );
+  },
+
+  createLessonComment(
+    courseId: string,
+    lessonId: string,
+    body: string,
+  ): Promise<LessonCommentView> {
+    return request<LessonCommentView>(
+      `/courses/${courseId}/lessons/${lessonId}/comments`,
+      { method: 'POST', body: JSON.stringify({ body }) },
+    );
+  },
+
+  deleteLessonComment(
+    courseId: string,
+    lessonId: string,
+    commentId: string,
+  ): Promise<MessageData> {
+    return request<MessageData>(
+      `/courses/${courseId}/lessons/${lessonId}/comments/${commentId}`,
+      { method: 'DELETE' },
+    );
   },
 
   forgotPassword(identifier: string): Promise<MessageData> {
@@ -659,6 +776,10 @@ export const api = {
       search?: string;
       emailVerified?: boolean;
       isSuperuser?: boolean;
+      joinedFrom?: string;
+      joinedTo?: string;
+      groupIds?: string[];
+      attributeKeys?: string[];
       sort?: string;
       order?: string;
     } = {}): Promise<Page<UserView>> {
@@ -671,6 +792,12 @@ export const api = {
         q.set('emailVerified', String(params.emailVerified));
       if (params.isSuperuser != null)
         q.set('isSuperuser', String(params.isSuperuser));
+      if (params.joinedFrom) q.set('joinedFrom', params.joinedFrom);
+      if (params.joinedTo) q.set('joinedTo', params.joinedTo);
+      if (params.groupIds?.length)
+        q.set('groupIds', params.groupIds.join(','));
+      if (params.attributeKeys?.length)
+        q.set('attributeKeys', params.attributeKeys.join(','));
       if (params.sort) q.set('sort', params.sort);
       if (params.order) q.set('order', params.order);
       const qs = q.toString();
@@ -707,6 +834,20 @@ export const api = {
       return request<MessageData>(`/users/${id}`, { method: 'DELETE' });
     },
 
+    setUserSuperuser(id: string, isSuperuser: boolean): Promise<UserView> {
+      return request<UserView>(`/users/${id}/superuser`, {
+        method: 'PUT',
+        body: JSON.stringify({ isSuperuser }),
+      });
+    },
+
+    setUserStaff(id: string, isStaff: boolean): Promise<UserView> {
+      return request<UserView>(`/users/${id}/staff`, {
+        method: 'PUT',
+        body: JSON.stringify({ isStaff }),
+      });
+    },
+
     grantUserAttribute(id: string, key: string): Promise<MessageData> {
       return request<MessageData>(`/users/${id}/attributes/${key}`, {
         method: 'PUT',
@@ -719,8 +860,16 @@ export const api = {
       });
     },
 
-    listGroups(): Promise<{ groups: GroupView[] }> {
-      return request<{ groups: GroupView[] }>('/groups');
+    listGroups(params: {
+      search?: string;
+      attributeKeys?: string[];
+    } = {}): Promise<{ groups: GroupView[] }> {
+      const q = new URLSearchParams();
+      if (params.search) q.set('search', params.search);
+      if (params.attributeKeys?.length)
+        q.set('attributeKeys', params.attributeKeys.join(','));
+      const qs = q.toString();
+      return request<{ groups: GroupView[] }>(`/groups${qs ? `?${qs}` : ''}`);
     },
 
     createGroup(input: CreateGroupInput): Promise<GroupView> {
@@ -863,8 +1012,10 @@ export const api = {
       limit?: number;
       action?: string;
       actorUserId?: string;
+      actorSearch?: string;
       targetType?: string;
       targetId?: string;
+      ip?: string;
       success?: boolean;
       from?: string;
       to?: string;
@@ -874,8 +1025,10 @@ export const api = {
       if (params.limit) q.set('limit', String(params.limit));
       if (params.action) q.set('action', params.action);
       if (params.actorUserId) q.set('actorUserId', params.actorUserId);
+      if (params.actorSearch) q.set('actorSearch', params.actorSearch);
       if (params.targetType) q.set('targetType', params.targetType);
       if (params.targetId) q.set('targetId', params.targetId);
+      if (params.ip) q.set('ip', params.ip);
       if (params.success != null) q.set('success', String(params.success));
       if (params.from) q.set('from', params.from);
       if (params.to) q.set('to', params.to);

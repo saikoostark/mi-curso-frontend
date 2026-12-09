@@ -1,5 +1,10 @@
 // Types mirroring the backend response DTOs (see the NestJS OpenAPI doc at /docs-json).
 
+export interface UserGroupRef {
+  id: string;
+  name: string;
+}
+
 export interface UserView {
   id: string;
   email: string;
@@ -10,9 +15,17 @@ export interface UserView {
   bio: string | null;
   avatarUrl: string | null;
   isSuperuser: boolean;
+  /** Staff flag: may use the admin panel; attributes decide what is allowed. */
+  isStaff: boolean;
   emailVerified: boolean;
   deletedAt: string | null;
   createdAt: string;
+  /** Admin reads: effective attribute keys (direct plus group grants). */
+  attributes?: string[];
+  /** Admin reads: attribute keys granted directly on the user. */
+  directAttributes?: string[];
+  /** Admin reads: groups the user belongs to. */
+  groups?: UserGroupRef[];
 }
 
 export type MediaKind = 'video' | 'image' | 'file';
@@ -289,6 +302,49 @@ export interface CurriculumView {
   totalDurationSeconds: number;
 }
 
+// Course & lesson engagement (comments and ratings)
+export interface CommentAuthorView {
+  id: string;
+  username: string;
+  firstName: string | null;
+  lastName: string | null;
+  avatarUrl: string | null;
+}
+
+export interface CourseCommentView {
+  id: string;
+  courseId: string;
+  authorId: string;
+  author: CommentAuthorView;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LessonCommentView {
+  id: string;
+  lessonId: string;
+  authorId: string;
+  author: CommentAuthorView;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MyRatingView {
+  rating: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RatingSummaryView {
+  courseId: string;
+  averageRating: number | null;
+  ratingCount: number;
+  distribution: Record<string, number>;
+  mine: MyRatingView | null;
+}
+
 // Sessions & email change
 export interface SessionView {
   id: string;
@@ -399,10 +455,17 @@ export interface GroupView {
   name: string;
   description: string | null;
   attributes: string[];
+  memberCount: number;
+}
+
+export interface GroupMemberView {
+  id: string;
+  username: string;
+  email: string;
 }
 
 export interface GroupDetail extends GroupView {
-  members: string[];
+  members: GroupMemberView[];
 }
 
 export interface CreateGroupInput {

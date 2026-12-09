@@ -9,6 +9,7 @@ import { useSession } from "@/lib/auth/session";
 import type { CourseView, CurriculumView, WalletView } from "@/lib/types";
 import { Dialog } from "@/components/dialog";
 import { CurriculumAccordion } from "@/components/curriculum-accordion";
+import { CourseEngagement } from "@/components/course-engagement";
 import { btn, cardCls, chipCls } from "@/lib/ui";
 import { formatPrice, ownerName } from "@/lib/course";
 import { formatUsdCents, publishWalletBalance } from "@/lib/wallet";
@@ -18,7 +19,7 @@ export default function CourseDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const { status } = useSession();
+  const { status, user } = useSession();
   const router = useRouter();
   const [course, setCourse] = useState<CourseView | null>(null);
   const [curriculum, setCurriculum] = useState<CurriculumView | null>(null);
@@ -29,6 +30,9 @@ export default function CourseDetailPage({
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (status === "loading") {
+      return;
+    }
     let cancelled = false;
     (async () => {
       const { id } = await params;
@@ -48,7 +52,7 @@ export default function CourseDetailPage({
     return () => {
       cancelled = true;
     };
-  }, [params]);
+  }, [params, status]);
 
   if (notFound) {
     return (
@@ -233,6 +237,22 @@ export default function CourseDetailPage({
           />
         </section>
       ) : null}
+
+      <CourseEngagement
+        courseId={courseId}
+        canComment={status === "authenticated"}
+        canRate={Boolean(
+          viewer?.enrollmentStatus === "active" && !viewer?.isOwner,
+        )}
+        rateDisabledReason={
+          viewer?.isOwner
+            ? "You cannot rate your own course."
+            : "Only students enrolled in this course can rate it."
+        }
+        currentUserId={user?.id ?? null}
+        canModerate={Boolean(viewer?.isOwner || user?.isSuperuser)}
+      />
+
       <Dialog
         open={checkout !== null}
         title={isFree ? "Enroll for free" : "Confirm purchase"}
