@@ -4,10 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { Dialog } from "@/components/dialog";
 import { btn } from "@/lib/ui";
 
-/** Side of the square crop viewport, in CSS pixels. */
-const VIEWPORT = 320;
-/** Side of the exported square image, in pixels. */
-const OUTPUT = 512;
+/** Width of the crop frame, in CSS pixels. Height follows the aspect ratio. */
+const FRAME_WIDTH = 400;
 
 interface Offset {
   x: number;
@@ -15,22 +13,43 @@ interface Offset {
 }
 
 /**
- * Square cropper: the image always covers the viewport, the reader pans by
- * dragging and zooms with the slider, and the visible square is exported.
+ * Crop dialog for every uploaded image: avatars (1:1), course covers and
+ * lesson thumbnails (16:9).
+ *
+ * The image always covers the frame, the reader pans by dragging and zooms with
+ * the slider, and exactly the visible frame is exported at the requested size.
+ * The aspect ratio and output size are props, so each surface shows the part of
+ * the picture that will really be displayed.
  */
 export function ImageCropDialog({
   file,
+  aspectRatio = 1,
+  outputWidth = 512,
+  outputHeight = 512,
+  title = "Crop your photo",
+  saveLabel = "Save photo",
+  hint,
   busy = false,
   onCancel,
   onCropped,
 }: {
   file: File;
+  /** Frame shape; `16 / 9` for covers and thumbnails, `1` for avatars. */
+  aspectRatio?: number;
+  outputWidth?: number;
+  outputHeight?: number;
+  title?: string;
+  saveLabel?: string;
+  /** Extra line under the frame, e.g. the target size of the cover. */
+  hint?: string;
   busy?: boolean;
   onCancel: () => void;
   onCropped: (blob: Blob) => void;
 }) {
   const imgRef = useRef<HTMLImageElement>(null);
-  const [src] = useState(() => URL.createObjectURL(file));
+  // A data URL avoids the object-URL revoke race: React StrictMode runs the
+  // cleanup of a mount effect immediately, which used to blank the preview.
+  const [src, setSrc] = useState<string | null>(null);
   const [size, setSize] = useState<{ width: number; height: number } | null>(
     null,
   );
@@ -43,17 +62,39 @@ export function ImageCropDialog({
     origin: Offset;
   } | null>(null);
 
-  useEffect(() => () => URL.revokeObjectURL(src), [src]);
+  useEffect(() => {
+    let cancelled = false;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (!cancelled) {
+        setSrc(typeof reader.result === "string" ? reader.result : null);
+      }
+    };
+    reader.onerror = () => {
+      if (!cancelled) {
+        setSrc(null);
+      }
+    };
+    reader.readAsDataURL(file);
+    return () => {
+      cancelled = true;
+    };
+  }, [file]);
 
-  const ratio = size ? size.width / size.height : 1;
-  const baseWidth = ratio >= 1 ? VIEWPORT * ratio : VIEWPORT;
-  const baseHeight = ratio >= 1 ? VIEWPORT : VIEWPORT / ratio;
+  const frameWidth = FRAME_WIDTH;
+  const frameHeight = Math.round(FRAME_WIDTH / aspectRatio);
+
+  const ratio = size ? size.width / size.height : aspectRatio;
+  // At scale 1 the image covers the frame: one side matches the frame and the
+  // other overflows, which is what makes panning possible.
+  const baseWidth = ratio >= aspectRatio ? frameHeight * ratio : frameWidth;
+  const baseHeight = ratio >= aspectRatio ? frameHeight : frameWidth / ratio;
   const drawWidth = baseWidth * scale;
   const drawHeight = baseHeight * scale;
 
   function clamp(next: Offset, width = drawWidth, height = drawHeight): Offset {
-    const limitX = Math.max(0, (width - VIEWPORT) / 2);
-    const limitY = Math.max(0, (height - VIEWPORT) / 2);
+    const limitX = Math.max(0, (width - frameWidth) / 2);
+    const limitY = Math.max(0, (height - frameHeight) / 2);
     return {
       x: Math.min(limitX, Math.max(-limitX, next.x)),
       y: Math.min(limitY, Math.max(-limitY, next.y)),
@@ -66,19 +107,22 @@ export function ImageCropDialog({
       return;
     }
     const canvas = document.createElement("canvas");
-    canvas.width = OUTPUT;
-    canvas.height = OUTPUT;
+    canvas.width = outputWidth;
+    canvas.height = outputHeight;
     const context = canvas.getContext("2d");
     if (!context) {
       return;
     }
-    const factor = OUTPUT / VIEWPORT;
+    const scaleX = outputWidth / frameWidth;
+    const scaleY = outputHeight / frameHeight;
+    // Draw the same rectangle the reader sees, in destination pixels. The
+    // 5-argument form lets the browser map the image's natural pixels for us.
     context.drawImage(
       image,
-      (VIEWPORT / 2 + offset.x - drawWidth / 2) * factor,
-      (VIEWPORT / 2 + offset.y - drawHeight / 2) * factor,
-      drawWidth * factor,
-      drawHeight * factor,
+      outputWidth / 2 + (offset.x - drawWidth / 2) * scaleX,
+      outputHeight / 2 + (offset.y - drawHeight / 2) * scaleY,
+      drawWidth * scaleX,
+      drawHeight * scaleY,
     );
     canvas.toBlob(
       (blob) => {
@@ -92,11 +136,11 @@ export function ImageCropDialog({
   }
 
   return (
-    <Dialog open title="Crop your photo" onClose={onCancel}>
+    <Dialog open title={title} onClose={onCancel}>
       <div className="flex flex-col items-center gap-4">
         <div
           className="relative touch-none overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)]"
-          style={{ width: VIEWPORT, height: VIEWPORT, maxWidth: "100%" }}
+          style={{ width: frameWidth, height: frameHeight, maxWidth: "100%" }}
           onPointerDown={(e) => {
             if (!size) {
               return;
@@ -130,27 +174,32 @@ export function ImageCropDialog({
             drag.current = null;
           }}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            ref={imgRef}
-            src={src}
-            alt=""
-            draggable={false}
-            onLoad={(e) =>
-              setSize({
-                width: e.currentTarget.naturalWidth,
-                height: e.currentTarget.naturalHeight,
-              })
-            }
-            className="pointer-events-none absolute select-none"
-            style={{
-              width: drawWidth,
-              height: drawHeight,
-              left: VIEWPORT / 2 + offset.x - drawWidth / 2,
-              top: VIEWPORT / 2 + offset.y - drawHeight / 2,
-              maxWidth: "none",
-            }}
-          />
+          {src ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              ref={imgRef}
+              src={src}
+              alt=""
+              draggable={false}
+              onLoad={(e) =>
+                setSize({
+                  width: e.currentTarget.naturalWidth,
+                  height: e.currentTarget.naturalHeight,
+                })
+              }
+              className="pointer-events-none absolute max-w-none select-none"
+              style={{
+                width: drawWidth,
+                height: drawHeight,
+                left: frameWidth / 2 + offset.x - drawWidth / 2,
+                top: frameHeight / 2 + offset.y - drawHeight / 2,
+              }}
+            />
+          ) : (
+            <span className="absolute inset-0 grid place-items-center text-xs text-[var(--muted)]">
+              Loading image…
+            </span>
+          )}
           <div className="pointer-events-none absolute inset-0 rounded-2xl ring-2 ring-[var(--accent)]/60" />
         </div>
 
@@ -166,16 +215,21 @@ export function ImageCropDialog({
             onChange={(e) => {
               const next = Number(e.target.value);
               setScale(next);
-              setOffset(
-                clamp(offset, baseWidth * next, baseHeight * next),
-              );
+              setOffset(clamp(offset, baseWidth * next, baseHeight * next));
             }}
           />
         </label>
 
-        <p className="text-xs text-[var(--muted)]">
-          Drag to move the photo inside the square.
+        <p className="text-center text-xs text-[var(--muted)]">
+          Drag to move the photo inside the frame.
         </p>
+        <p className="text-center text-xs font-semibold text-[var(--muted)]">
+          Output: {outputWidth} × {outputHeight} px
+          {aspectRatio === 1 ? " (square)" : ` (${aspectRatio.toFixed(2)}:1)`}
+        </p>
+        {hint ? (
+          <p className="text-center text-xs text-[var(--muted)]">{hint}</p>
+        ) : null}
 
         <div className="flex w-full justify-end gap-3">
           <button
@@ -192,7 +246,7 @@ export function ImageCropDialog({
             onClick={exportCrop}
             disabled={busy || !size}
           >
-            {busy ? "Saving…" : "Save photo"}
+            {busy ? "Saving…" : saveLabel}
           </button>
         </div>
       </div>

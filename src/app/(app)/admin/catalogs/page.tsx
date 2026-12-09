@@ -6,6 +6,7 @@ import { ApiError, api } from "@/lib/api";
 import type { AdminCatalogView } from "@/lib/types";
 import { AdminNav } from "@/components/admin-nav";
 import { Dialog } from "@/components/dialog";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { btn, cardCls, chipCls, inputCls } from "@/lib/ui";
 import { Field } from "@/lib/ui";
 import { slugify } from "@/components/course-fields";
@@ -23,9 +24,11 @@ const NEW_DRAFT: Draft = { id: null, name: "", slug: "", description: "", parent
 
 export default function AdminCatalogsPage() {
   const [catalogs, setCatalogs] = useState<AdminCatalogView[] | null>(null);
+  const [search, setSearch] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState<AdminCatalogView | null>(null);
 
   function updateDraft(patch: Partial<Draft>) {
     setDraft((current) => (current ? { ...current, ...patch } : current));
@@ -103,6 +106,7 @@ export default function AdminCatalogsPage() {
     try {
       await api.admin.deleteCatalog(catalog.id);
       toast.success("Catalog deleted.");
+      setConfirming(null);
       await load();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Delete failed.");
@@ -112,6 +116,14 @@ export default function AdminCatalogsPage() {
   }
 
   const byId = new Map((catalogs ?? []).map((c) => [c.id, c]));
+  const term = search.trim().toLowerCase();
+  const visible = (catalogs ?? []).filter((catalog) =>
+    term
+      ? catalog.name.toLowerCase().includes(term) ||
+        catalog.slug.toLowerCase().includes(term) ||
+        (catalog.description ?? "").toLowerCase().includes(term)
+      : true,
+  );
 
   function depth(catalog: AdminCatalogView): number {
     let d = 0;
@@ -141,15 +153,26 @@ export default function AdminCatalogsPage() {
         </button>
       </div>
 
+      <div className="mt-6 flex flex-wrap gap-3">
+        <input
+          className={`${inputCls} max-w-xs`}
+          placeholder="Search name, slug or description…"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+      </div>
+
       {catalogs === null ? (
         <div className={`${cardCls} mt-8 h-64 animate-pulse opacity-60`} />
-      ) : catalogs.length === 0 ? (
+      ) : visible.length === 0 ? (
         <div className={`${cardCls} mt-8 px-8 py-12 text-center text-sm text-[var(--muted)]`}>
-          The field tree is empty — create a top-level catalog.
+          {catalogs.length === 0
+            ? "The field tree is empty — create a top-level catalog."
+            : "No catalogs match this search."}
         </div>
       ) : (
         <ul className="mt-8 space-y-2">
-          {catalogs.map((catalog) => (
+          {visible.map((catalog) => (
             <li
               key={catalog.id}
               className={`${cardCls} flex flex-wrap items-center justify-between gap-3 px-5 py-4`}
@@ -190,7 +213,7 @@ export default function AdminCatalogsPage() {
                 <button
                   className={btn("ghost", "px-3 py-1.5 text-red-500")}
                   disabled={busy}
-                  onClick={() => void remove(catalog)}
+                  onClick={() => setConfirming(catalog)}
                 >
                   Delete
                 </button>
@@ -259,6 +282,27 @@ export default function AdminCatalogsPage() {
           </form>
         ) : null}
       </Dialog>
+
+      <ConfirmDialog
+        open={confirming !== null}
+        title="Delete this catalog?"
+        description={
+          confirming ? (
+            <>
+              <strong>{confirming.name}</strong> will be removed. Catalogs that
+              still have children or attached courses cannot be deleted; detach
+              them first.
+            </>
+          ) : null
+        }
+        busy={busy}
+        onConfirm={() => {
+          if (confirming) {
+            void remove(confirming);
+          }
+        }}
+        onClose={() => setConfirming(null)}
+      />
     </div>
   );
 }

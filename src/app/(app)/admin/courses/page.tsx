@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { ApiError, api } from "@/lib/api";
 import type { CourseView } from "@/lib/types";
 import { AdminNav } from "@/components/admin-nav";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Pager } from "@/components/pager";
 import { btn, cardCls, chipCls, inputCls } from "@/lib/ui";
 import { formatPrice } from "@/lib/course";
@@ -19,6 +20,7 @@ export default function AdminCoursesPage() {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState<CourseView | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -87,6 +89,7 @@ export default function AdminCoursesPage() {
     try {
       await api.admin.deleteCourse(course.id);
       toast.success("Course deleted.");
+      setConfirming(null);
       await reload();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Delete failed.");
@@ -105,7 +108,7 @@ export default function AdminCoursesPage() {
       <div className="mt-6 flex flex-wrap gap-3">
         <input
           className={`${inputCls} max-w-xs`}
-          placeholder="Search…"
+          placeholder="Title, slug, creator email/username…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -186,7 +189,7 @@ export default function AdminCoursesPage() {
                 <button
                   className={btn("ghost", "px-3 py-1.5 text-red-500")}
                   disabled={busy}
-                  onClick={() => void remove(course)}
+                  onClick={() => setConfirming(course)}
                 >
                   Delete
                 </button>
@@ -197,6 +200,27 @@ export default function AdminCoursesPage() {
       )}
 
       <Pager page={page} totalPages={totalPages} onChange={setPage} />
+
+      <ConfirmDialog
+        open={confirming !== null}
+        title="Delete this course?"
+        description={
+          confirming ? (
+            <>
+              <strong>{confirming.title}</strong> will be soft-deleted and
+              detached from its catalogs. Enrollments and purchase history are
+              preserved.
+            </>
+          ) : null
+        }
+        busy={busy}
+        onConfirm={() => {
+          if (confirming) {
+            void remove(confirming);
+          }
+        }}
+        onClose={() => setConfirming(null)}
+      />
     </div>
   );
 }

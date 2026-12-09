@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import { ApiError, api } from "@/lib/api";
 import type { CourseVisibility } from "@/lib/types";
-import { btn, Field, inputCls } from "@/lib/ui";
-import { UploadButton } from "@/components/media-upload";
+import { Field, inputCls } from "@/lib/ui";
+import { ImageUploadButton } from "@/components/image-upload-button";
 import type { FieldErrors } from "@/lib/form-errors";
 import { dollarsToCents, flattenCatalogs } from "@/lib/course";
 
@@ -108,38 +108,16 @@ export function CourseFields({
         />
       </Field>
       <Field label="Cover image" error={errors?.coverImageUrl}>
-        <div className="flex flex-wrap items-center gap-4">
-          {value.coverImageUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={value.coverImageUrl}
-              alt=""
-              className="h-24 w-40 rounded-xl border border-[var(--line)] object-cover"
-            />
-          ) : (
-            <div className="flex h-24 w-40 items-center justify-center rounded-xl border border-dashed border-[var(--line)] text-xs text-[var(--muted)]">
-              No cover
-            </div>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <UploadButton
-              accept="image/*"
-              label={value.coverImageUrl ? "Replace image" : "Upload image"}
-              onUploaded={(asset) =>
-                onChange({ ...value, coverImageUrl: asset.publicUrl })
-              }
-            />
-            {value.coverImageUrl ? (
-              <button
-                type="button"
-                className={btn("ghost", "px-3 py-1.5 text-xs text-red-500")}
-                onClick={() => onChange({ ...value, coverImageUrl: null })}
-              >
-                Remove
-              </button>
-            ) : null}
-          </div>
-        </div>
+        <ImageUploadButton
+          value={value.coverImageUrl}
+          onChange={(url) => onChange({ ...value, coverImageUrl: url })}
+          onRemove={() => onChange({ ...value, coverImageUrl: null })}
+          aspectRatio={16 / 9}
+          outputWidth={1280}
+          outputHeight={720}
+          title="Crop course cover"
+          hint="The course card shows this 16:9 cover; frame the part readers must see."
+        />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field

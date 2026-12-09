@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ApiError, api } from "@/lib/api";
+import { ApiError, api, idempotencyKey } from "@/lib/api";
 import type {
   AdminWalletRowView,
   UserView,
@@ -147,7 +148,12 @@ export default function AdminWalletsPage() {
             >
               <div className="min-w-0">
                 <p className="text-sm font-bold">
-                  {row.username}{" "}
+                  <Link
+                    href={`/admin/users/${row.userId}`}
+                    className="hover:text-[var(--accent)]"
+                  >
+                    {row.username}
+                  </Link>{" "}
                   <span className="font-normal text-[var(--muted)]">
                     {row.email}
                   </span>
@@ -268,6 +274,16 @@ function FundDialog({
   const [errors, setErrors] = useState<FieldErrors>({});
   const [busy, setBusy] = useState(false);
 
+  /** Clears the dialog before it closes so the next funding starts fresh. */
+  function close() {
+    setQuery("");
+    setResults([]);
+    setTarget(null);
+    setAmount("");
+    setErrors({});
+    onClose();
+  }
+
   useEffect(() => {
     if (!open) {
       return;
@@ -300,7 +316,7 @@ function FundDialog({
       const outcome = await api.admin.creditWallet(
         target.id,
         { amountCents, reason },
-        crypto.randomUUID(),
+        idempotencyKey(),
       );
       toast.success(
         outcome.replayed
@@ -308,7 +324,7 @@ function FundDialog({
           : `Credited ${formatUsdCents(amountCents)} to ${target.username}.`,
       );
       onCredited();
-      onClose();
+      close();
     } catch (err) {
       setErrors(
         reportApiError(err, "Credit failed.", { amountCents: "amount" }),
@@ -319,7 +335,7 @@ function FundDialog({
   }
 
   return (
-    <Dialog open={open} title="Fund a user" onClose={onClose}>
+    <Dialog open={open} title="Fund a user" onClose={close}>
       {target ? (
         <form onSubmit={credit} className="space-y-4">
           <p className="text-sm">
