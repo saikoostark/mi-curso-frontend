@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { cardCls } from "@/lib/ui";
+import { StarRating } from "@/components/star-rating";
 
 /**
  * Where the same course record is shown:
@@ -30,6 +31,8 @@ export interface CourseCardProps {
   /** Price pill drawn over the cover. */
   price?: string;
   author?: CourseCardAuthor;
+  /** Learner rating and discussion size, when the source carries them. */
+  rating?: { average: number | null; count: number; commentCount: number };
   /** Last line of the body: counts, dates, visibility… */
   meta?: ReactNode;
   /** Buttons shown under (or beside) the card content. */
@@ -80,6 +83,26 @@ function CourseCover({
   );
 }
 
+/** Stars plus `4.5 (12) · 3 comments`, or an invitation when unrated. */
+function RatingLine({
+  rating,
+}: {
+  rating: { average: number | null; count: number; commentCount: number };
+}) {
+  const comments = `${rating.commentCount} comment${rating.commentCount === 1 ? "" : "s"}`;
+  return (
+    <span className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-[var(--muted)]">
+      <StarRating value={rating.average ?? 0} size="sm" />
+      <span className="text-[var(--text)]">
+        {rating.average == null ? "New" : rating.average.toFixed(1)}
+      </span>
+      <span>({rating.count})</span>
+      <span aria-hidden="true">·</span>
+      <span>{comments}</span>
+    </span>
+  );
+}
+
 function AuthorLine({ author }: { author: CourseCardAuthor }) {
   return (
     <span className="flex min-w-0 items-center gap-2 font-semibold text-[var(--muted)]">
@@ -114,6 +137,7 @@ export function CourseCard({
   badges,
   price,
   author,
+  rating,
   meta,
   actions,
   variant = "grid",
@@ -147,6 +171,11 @@ export function CourseCard({
               {description}
             </p>
           ) : null}
+          {rating ? (
+            <div className="mt-1">
+              <RatingLine rating={rating} />
+            </div>
+          ) : null}
           {meta ? (
             <p className="mt-1 text-xs text-[var(--muted)]">{meta}</p>
           ) : null}
@@ -175,6 +204,11 @@ export function CourseCard({
             <p className="mt-1 line-clamp-2 text-sm text-[var(--muted)]">
               {description}
             </p>
+          ) : null}
+          {rating ? (
+            <div className="mt-2">
+              <RatingLine rating={rating} />
+            </div>
           ) : null}
           {meta ? (
             <p className="mt-2 text-xs text-[var(--muted)]">{meta}</p>
@@ -218,6 +252,11 @@ export function CourseCard({
         ) : (
           <div className="flex-1" />
         )}
+        {rating ? (
+          <div className="mt-3">
+            <RatingLine rating={rating} />
+          </div>
+        ) : null}
         {author || meta ? (
           <div className="mt-4 flex items-center justify-between gap-3 text-sm">
             {author ? <AuthorLine author={author} /> : <span />}

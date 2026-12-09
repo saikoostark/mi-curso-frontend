@@ -108,6 +108,11 @@ function CoursesClient() {
                 name: ownerName(course.owner),
                 avatarUrl: course.owner.avatarUrl,
               }}
+              rating={{
+                average: course.ratingAverage,
+                count: course.ratingCount,
+                commentCount: course.commentCount,
+              }}
               meta={`${course.enrollmentCount} enrolled`}
             />
           ))}

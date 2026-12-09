@@ -131,6 +131,11 @@ export default function StudioCoursesPage() {
                     {course.status}
                   </span>
                 }
+                rating={{
+                  average: course.ratingAverage,
+                  count: course.ratingCount,
+                  commentCount: course.commentCount,
+                }}
                 meta={`${formatPrice(course.priceCents)} · ${course.visibility} · ${course.enrollmentCount} enrolled`}
                 actions={
                   <>

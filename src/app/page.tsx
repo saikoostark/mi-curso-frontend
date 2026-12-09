@@ -130,6 +130,11 @@ export default async function Landing() {
                 }
                 price={priceLabel(course.priceCents)}
                 author={{ name: course.author, avatarUrl: course.authorAvatar }}
+                rating={{
+                  average: course.ratingAverage,
+                  count: course.ratingCount,
+                  commentCount: course.commentCount,
+                }}
                 meta={
                   course.lessons > 0
                     ? `${course.lessons} lessons`

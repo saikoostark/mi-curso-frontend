@@ -10,6 +10,9 @@ export interface LandingCourse {
   authorAvatar: string | null;
   priceCents: number;
   enrollmentCount: number;
+  ratingAverage: number | null;
+  ratingCount: number;
+  commentCount: number;
   /** Rounded hours from the real curriculum; 0 when it has no lessons yet. */
   hours: number;
   lessons: number;
@@ -48,6 +51,9 @@ interface ApiCourse {
   coverImageUrl: string | null;
   priceCents: number;
   enrollmentCount: number;
+  ratingAverage: number | null;
+  ratingCount: number;
+  commentCount: number;
   owner: ApiOwner | null;
   catalogs: { id: string; name: string }[];
 }
@@ -121,6 +127,9 @@ async function toLandingCourse(course: ApiCourse): Promise<LandingCourse> {
     authorAvatar: course.owner?.avatarUrl ?? null,
     priceCents: course.priceCents,
     enrollmentCount: course.enrollmentCount,
+    ratingAverage: course.ratingAverage,
+    ratingCount: course.ratingCount,
+    commentCount: course.commentCount,
     hours: curriculum
       ? Math.round(curriculum.totalDurationSeconds / 3600)
       : 0,

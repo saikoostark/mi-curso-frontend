@@ -131,6 +131,10 @@ export interface CourseView {
   visibility: CourseVisibility;
   status: CourseStatus;
   enrollmentCount: number;
+  /** Mean star rating rounded to two decimals; null when unrated. */
+  ratingAverage: number | null;
+  ratingCount: number;
+  commentCount: number;
   publishedAt: string | null;
   createdAt: string;
   updatedAt: string;
