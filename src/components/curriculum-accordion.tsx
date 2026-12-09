@@ -5,15 +5,15 @@ import { useState } from "react";
 import type { CurriculumView, LessonView, SectionView } from "@/lib/types";
 import { cardCls, chipCls } from "@/lib/ui";
 
-/** Whether this caller may play the lesson. */
-export function canPlayLesson(
-  lesson: LessonView,
-  canAccessContent: boolean,
-): boolean {
-  if (!lesson.videoUrl) {
-    return false;
-  }
-  return canAccessContent || lesson.isPreview;
+/**
+ * Whether this caller may play the lesson.
+ *
+ * The API withholds `videoUrl` whenever the lesson is locked for the caller,
+ * so a present URL is the authoritative answer. This also keeps the creator's
+ * own lessons open when the viewer flags are still loading.
+ */
+export function canPlayLesson(lesson: LessonView): boolean {
+  return Boolean(lesson.videoUrl);
 }
 
 /** `153` -> `3 min`. */
@@ -185,7 +185,7 @@ export function CurriculumAccordion({
                     className="divide-y divide-[var(--line)] border-t border-[var(--line)]"
                   >
                     {section.lessons.map((lesson, li) => {
-                      const playable = canPlayLesson(lesson, canAccessContent);
+                      const playable = canPlayLesson(lesson);
                       const active = lesson.id === activeLessonId;
                       const row = (
                         <>
@@ -213,7 +213,11 @@ export function CurriculumAccordion({
                             </span>
                           ) : null}
                           {playable ? null : (
-                            <span className={chipCls}>locked</span>
+                            <span className={chipCls}>
+                              {lesson.hasVideo && !canAccessContent
+                                ? "locked"
+                                : "no video"}
+                            </span>
                           )}
                         </>
                       );

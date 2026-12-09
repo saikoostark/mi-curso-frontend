@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getLandingData, priceLabel } from "@/lib/landing-data";
 import { AppHeader } from "@/components/app-header";
+import { CourseCard } from "@/components/course-card";
 
 /**
  * Public landing page. Every course, field and number on it is read from the
@@ -115,52 +116,26 @@ export default async function Landing() {
         ) : (
           <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {courses.map((course) => (
-              <Link
+              <CourseCard
                 key={course.id}
                 href={`/courses/${course.id}`}
-                className="group flex flex-col overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--card)] backdrop-blur transition hover:-translate-y-1 hover:border-[var(--accent)]/50 hover:shadow-xl hover:shadow-[var(--glow-a)]"
-              >
-                <div
-                  className={`relative h-32 bg-gradient-to-br ${course.gradient}`}
-                >
-                  <span className="absolute top-3 left-3 rounded-full bg-black/25 px-3 py-1 text-xs font-bold text-white backdrop-blur">
+                title={course.title}
+                description={course.blurb}
+                coverImageUrl={course.coverImageUrl}
+                gradient={course.gradient}
+                badges={
+                  <span className="rounded-full bg-black/40 px-3 py-1 text-xs font-bold text-white backdrop-blur">
                     {course.level}
                   </span>
-                  <span className="absolute right-3 bottom-3 rounded-full bg-black/25 px-3 py-1 text-xs font-bold text-white backdrop-blur">
-                    {priceLabel(course.priceCents)}
-                  </span>
-                </div>
-                <div className="flex flex-1 flex-col p-5">
-                  <h3 className="font-[family-name:var(--font-display)] text-lg leading-snug font-bold group-hover:text-[var(--accent)]">
-                    {course.title}
-                  </h3>
-                  <p className="mt-1 line-clamp-2 flex-1 text-sm leading-relaxed text-[var(--muted)]">
-                    {course.blurb}
-                  </p>
-                  <div className="mt-4 flex items-center justify-between gap-3 text-sm">
-                    <span className="flex min-w-0 items-center gap-2 font-semibold text-[var(--muted)]">
-                      {course.authorAvatar ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={course.authorAvatar}
-                          alt=""
-                          className="size-6 rounded-full object-cover"
-                        />
-                      ) : (
-                        <span className="grid size-6 place-items-center rounded-full bg-[var(--accent)]/15 text-xs font-bold text-[var(--accent)]">
-                          {course.author.slice(0, 1).toUpperCase()}
-                        </span>
-                      )}
-                      <span className="truncate">{course.author}</span>
-                    </span>
-                    <span className="shrink-0 text-xs font-semibold text-[var(--muted)]">
-                      {course.lessons > 0
-                        ? `${course.lessons} lessons`
-                        : `${course.enrollmentCount} enrolled`}
-                    </span>
-                  </div>
-                </div>
-              </Link>
+                }
+                price={priceLabel(course.priceCents)}
+                author={{ name: course.author, avatarUrl: course.authorAvatar }}
+                meta={
+                  course.lessons > 0
+                    ? `${course.lessons} lessons`
+                    : `${course.enrollmentCount} enrolled`
+                }
+              />
             ))}
           </div>
         )}

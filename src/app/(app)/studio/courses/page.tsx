@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { ApiError, api } from "@/lib/api";
 import type { CourseView } from "@/lib/types";
 import { Pager } from "@/components/pager";
+import { CourseCard } from "@/components/course-card";
 import { btn, cardCls, chipCls, inputCls } from "@/lib/ui";
 import { formatPrice } from "@/lib/course";
 
@@ -117,53 +118,37 @@ export default function StudioCoursesPage() {
       ) : (
         <ul className="mt-8 space-y-3">
           {courses.map((course) => (
-            <li
-              key={course.id}
-              className={`${cardCls} flex flex-wrap items-center justify-between gap-4 p-5`}
-            >
-              <div className="flex min-w-0 items-center gap-3">
-                {course.coverImageUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={course.coverImageUrl}
-                    alt=""
-                    className="h-12 w-20 shrink-0 rounded-lg border border-[var(--line)] object-cover"
-                  />
-                ) : null}
-                <div className="min-w-0">
-                <p className="flex items-center gap-2">
+            <li key={course.id}>
+              <CourseCard
+                variant="row"
+                href={`/studio/courses/${course.id}`}
+                title={course.title}
+                coverImageUrl={course.coverImageUrl}
+                badges={
                   <span
                     className={`${chipCls} ${STATUS_STYLE[course.status] ?? ""}`}
                   >
                     {course.status}
                   </span>
-                  <Link
-                    href={`/studio/courses/${course.id}`}
-                    className="truncate font-[family-name:var(--font-display)] font-bold hover:text-[var(--accent)]"
-                  >
-                    {course.title}
-                  </Link>
-                </p>
-                <p className="mt-1 text-xs text-[var(--muted)]">
-                  {formatPrice(course.priceCents)} · {course.visibility} ·{" "}
-                  {course.enrollmentCount} enrolled
-                </p>
-                </div>
-              </div>
-              <div className="flex gap-2">
-                <Link
-                  href={`/studio/courses/${course.id}/curriculum`}
-                  className={btn("secondary", "px-4 py-1.5 text-xs")}
-                >
-                  Curriculum
-                </Link>
-                <Link
-                  href={`/studio/courses/${course.id}`}
-                  className={btn("secondary", "px-4 py-1.5 text-xs")}
-                >
-                  Edit
-                </Link>
-              </div>
+                }
+                meta={`${formatPrice(course.priceCents)} · ${course.visibility} · ${course.enrollmentCount} enrolled`}
+                actions={
+                  <>
+                    <Link
+                      href={`/studio/courses/${course.id}/curriculum`}
+                      className={btn("secondary", "px-4 py-1.5 text-xs")}
+                    >
+                      Curriculum
+                    </Link>
+                    <Link
+                      href={`/studio/courses/${course.id}`}
+                      className={btn("secondary", "px-4 py-1.5 text-xs")}
+                    >
+                      Edit
+                    </Link>
+                  </>
+                }
+              />
             </li>
           ))}
         </ul>

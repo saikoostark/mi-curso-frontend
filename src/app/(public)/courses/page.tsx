@@ -1,12 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ApiError, api } from "@/lib/api";
 import type { CourseView } from "@/lib/types";
 import { Pager } from "@/components/pager";
+import { CourseCard } from "@/components/course-card";
 import { cardCls, chipCls, inputCls } from "@/lib/ui";
 import { formatPrice, ownerName } from "@/lib/course";
 
@@ -96,35 +96,20 @@ function CoursesClient() {
       ) : (
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {courses.map((course) => (
-            <Link
+            <CourseCard
               key={course.id}
               href={`/courses/${course.id}`}
-              className={`${cardCls} group flex flex-col p-6 transition hover:-translate-y-1 hover:border-[var(--accent)]/60 hover:shadow-xl hover:shadow-[var(--glow-a)]`}
-            >
-              {course.coverImageUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={course.coverImageUrl}
-                  alt=""
-                  className="mb-4 h-36 w-full rounded-xl border border-[var(--line)] object-cover"
-                />
-              ) : null}
-              <div className="flex items-center justify-between">
-                <span className={chipCls}>{course.status}</span>
-                <span className="font-[family-name:var(--font-display)] font-bold text-[var(--accent)]">
-                  {formatPrice(course.priceCents)}
-                </span>
-              </div>
-              <h2 className="mt-4 font-[family-name:var(--font-display)] text-lg leading-snug font-bold group-hover:text-[var(--accent)]">
-                {course.title}
-              </h2>
-              <p className="mt-2 line-clamp-2 flex-1 text-sm text-[var(--muted)]">
-                {course.description ?? "No description yet."}
-              </p>
-              <p className="mt-4 text-xs text-[var(--muted)]">
-                {ownerName(course.owner)} · {course.enrollmentCount} enrolled
-              </p>
-            </Link>
+              title={course.title}
+              description={course.description ?? "No description yet."}
+              coverImageUrl={course.coverImageUrl}
+              badges={<span className={chipCls}>{course.status}</span>}
+              price={formatPrice(course.priceCents)}
+              author={{
+                name: ownerName(course.owner),
+                avatarUrl: course.owner.avatarUrl,
+              }}
+              meta={`${course.enrollmentCount} enrolled`}
+            />
           ))}
         </div>
       )}

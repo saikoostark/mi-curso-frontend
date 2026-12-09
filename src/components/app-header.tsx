@@ -62,7 +62,7 @@ export function AppHeader() {
       { href: "/studio/courses", label: "Studio" },
       { href: "/media", label: "Media" },
     );
-    if (user?.isSuperuser) {
+    if (user?.isSuperuser || user?.isStaff) {
       links.push({ href: "/admin/users", label: "Admin" });
     }
   }
@@ -121,9 +121,20 @@ export function AppHeader() {
                 onClick={() => setMenuOpen((v) => !v)}
                 className="flex items-center gap-2 rounded-full border border-[var(--line)] py-1 pr-3 pl-1 text-sm font-semibold transition hover:border-[var(--accent)]"
               >
-                <span className="grid size-7 place-items-center rounded-full bg-gradient-to-br from-[var(--accent)] to-[var(--accent-2)] text-xs font-extrabold text-[var(--on-accent)]">
-                  {user.username.slice(0, 1).toUpperCase()}
-                </span>
+                {user.avatarUrl ? (
+                  // Plain <img> on purpose: avatars are external or local-IP
+                  // URLs (see AGENTS.md media notes), not next/image sources.
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={user.avatarUrl}
+                    alt={`${user.username} avatar`}
+                    className="size-7 rounded-full border border-[var(--line)] object-cover"
+                  />
+                ) : (
+                  <span className="grid size-7 place-items-center rounded-full bg-gradient-to-br from-[var(--accent)] to-[var(--accent-2)] text-xs font-extrabold text-[var(--on-accent)]">
+                    {user.username.slice(0, 1).toUpperCase()}
+                  </span>
+                )}
                 <span className="hidden max-w-28 truncate sm:block">
                   {user.username}
                 </span>

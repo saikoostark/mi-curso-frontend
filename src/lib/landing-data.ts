@@ -5,6 +5,7 @@ export interface LandingCourse {
   id: string;
   title: string;
   blurb: string;
+  coverImageUrl: string | null;
   author: string;
   authorAvatar: string | null;
   priceCents: number;
@@ -44,6 +45,7 @@ interface ApiCourse {
   id: string;
   title: string;
   description: string | null;
+  coverImageUrl: string | null;
   priceCents: number;
   enrollmentCount: number;
   owner: ApiOwner | null;
@@ -114,6 +116,7 @@ async function toLandingCourse(course: ApiCourse): Promise<LandingCourse> {
     id: course.id,
     title: course.title,
     blurb: course.description ?? "No description yet.",
+    coverImageUrl: course.coverImageUrl ?? null,
     author: authorName(course.owner),
     authorAvatar: course.owner?.avatarUrl ?? null,
     priceCents: course.priceCents,

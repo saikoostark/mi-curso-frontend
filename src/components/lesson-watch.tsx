@@ -3,31 +3,32 @@
 import Link from "next/link";
 import { useState } from "react";
 import type {
+  CourseView,
   CurriculumView,
   LessonAttachmentView,
   LessonView,
 } from "@/lib/types";
-import { HlsPlayer, type HlsPlayerLayout } from "@/components/hls-player";
+import { HlsPlayer, type HlsPlayerMode } from "@/components/hls-player";
 import {
   CurriculumAccordion,
   formatMinutes,
 } from "@/components/curriculum-accordion";
 import { cardCls } from "@/lib/ui";
 
-/** `localStorage` key that remembers the reader's layout choice. */
-const LAYOUT_STORAGE_KEY = "micurso-course-layout";
+/** `localStorage` key that remembers the reader's video size. */
+const MODE_STORAGE_KEY = "micurso-player-mode";
 
-/** Saved layout, or `split` when nothing is stored yet. */
-function readSavedLayout(): HlsPlayerLayout {
+/** Saved video size, or `normal` when nothing is stored yet. */
+function readSavedMode(): HlsPlayerMode {
   if (typeof window === "undefined") {
-    return "split";
+    return "normal";
   }
   try {
-    return window.localStorage.getItem(LAYOUT_STORAGE_KEY) === "stage"
-      ? "stage"
-      : "split";
+    return window.localStorage.getItem(MODE_STORAGE_KEY) === "theater"
+      ? "theater"
+      : "normal";
   } catch {
-    return "split";
+    return "normal";
   }
 }
 
@@ -75,41 +76,116 @@ function AttachmentList({
   );
 }
 
+/** Course summary shown when the reader scrolls past the player. */
+function CourseInfo({ course }: { course: CourseView }) {
+  const instructor =
+    [course.owner.firstName, course.owner.lastName]
+      .filter(Boolean)
+      .join(" ") || course.owner.username;
+
+  return (
+    <section aria-label="Course information" className={`${cardCls} mt-8 p-6`}>
+      <h2 className="font-[family-name:var(--font-display)] text-xl font-bold">
+        About this course
+      </h2>
+      {course.description ? (
+        <p className="mt-3 text-sm leading-relaxed whitespace-pre-line text-[var(--muted)]">
+          {course.description}
+        </p>
+      ) : (
+        <p className="mt-3 text-sm text-[var(--muted)]">
+          The instructor has not added a description yet.
+        </p>
+      )}
+
+      <dl className="mt-5 grid gap-4 border-t border-[var(--line)] pt-5 text-sm sm:grid-cols-3">
+        <div>
+          <dt className="text-xs font-bold tracking-wide text-[var(--muted)] uppercase">
+            Instructor
+          </dt>
+          <dd className="mt-1 flex items-center gap-2 font-semibold">
+            {course.owner.avatarUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={course.owner.avatarUrl}
+                alt={`${instructor} avatar`}
+                className="size-7 rounded-full border border-[var(--line)] object-cover"
+              />
+            ) : (
+              <span className="grid size-7 place-items-center rounded-full bg-gradient-to-br from-[var(--accent)] to-[var(--accent-2)] text-xs font-extrabold text-[var(--on-accent)]">
+                {instructor.slice(0, 1).toUpperCase()}
+              </span>
+            )}
+            {instructor}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs font-bold tracking-wide text-[var(--muted)] uppercase">
+            Learners
+          </dt>
+          <dd className="mt-1 font-semibold">{course.enrollmentCount}</dd>
+        </div>
+        <div>
+          <dt className="text-xs font-bold tracking-wide text-[var(--muted)] uppercase">
+            Catalogs
+          </dt>
+          <dd className="mt-1 flex flex-wrap gap-1.5">
+            {course.catalogs.length > 0 ? (
+              course.catalogs.map((catalog) => (
+                <Link
+                  key={catalog.id}
+                  href={`/courses?catalogId=${catalog.id}`}
+                  className="rounded-full border border-[var(--line)] px-2 py-0.5 text-xs font-semibold text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                >
+                  {catalog.name}
+                </Link>
+              ))
+            ) : (
+              <span className="text-xs text-[var(--muted)]">Uncategorized</span>
+            )}
+          </dd>
+        </div>
+      </dl>
+    </section>
+  );
+}
+
 /**
- * The video watching page: one lesson in the player, the rest of the course as
- * a playlist beside it (or below it in the `stage` layout).
+ * The video watching page: one lesson in the player and the rest of the course
+ * as a playlist beside it.
  *
- * The playlist always opens the section of the lesson being watched and marks
- * that row. The layout button in the player control bar swaps between the two
- * arrangements and the choice is remembered per browser.
+ * `normal` is the default aside layout (player and playlist share the row);
+ * `theater` stretches the player across the page and pushes the playlist below
+ * it. The playlist is always visible — there is no hide control. Scrolling past
+ * the player reveals the course information panel.
  */
 export function LessonWatch({
   lesson,
   curriculum,
+  course,
   backHref,
-  courseTitle,
-  coverImageUrl,
   canAccessContent,
   hrefFor,
 }: {
   lesson: LessonView;
   curriculum: CurriculumView;
+  course: CourseView;
   backHref: string;
-  courseTitle: string;
-  coverImageUrl?: string | null;
   canAccessContent: boolean;
   hrefFor: (lesson: LessonView) => string;
 }) {
-  const [layout, setLayout] = useState<HlsPlayerLayout>(readSavedLayout);
+  const [mode, setMode] = useState<HlsPlayerMode>(readSavedMode);
 
-  function chooseLayout(next: HlsPlayerLayout) {
-    setLayout(next);
+  function chooseMode(next: HlsPlayerMode) {
+    setMode(next);
     try {
-      window.localStorage.setItem(LAYOUT_STORAGE_KEY, next);
+      window.localStorage.setItem(MODE_STORAGE_KEY, next);
     } catch {
       /* non-fatal */
     }
   }
+
+  const split = mode === "normal";
 
   return (
     <div>
@@ -117,21 +193,22 @@ export function LessonWatch({
         href={backHref}
         className="text-sm text-[var(--muted)] hover:text-[var(--accent)]"
       >
-        ← {courseTitle}
+        ← {course.title}
       </Link>
 
       <div
         className={`mt-4 grid items-start gap-6 ${
-          layout === "split" ? "xl:grid-cols-[minmax(0,1fr)_380px]" : ""
+          split ? "lg:grid-cols-[minmax(0,1fr)_360px]" : ""
         }`}
       >
         <section aria-label="Lesson player" className="min-w-0 space-y-4">
           <HlsPlayer
             src={lesson.videoUrl ?? ""}
             title={lesson.title}
-            layout={layout}
-            onToggleLayout={() =>
-              chooseLayout(layout === "split" ? "stage" : "split")
+            poster={lesson.thumbnailUrl ?? undefined}
+            mode={mode}
+            onToggleMode={() =>
+              chooseMode(mode === "normal" ? "theater" : "normal")
             }
           />
 
@@ -171,15 +248,13 @@ export function LessonWatch({
         <aside
           aria-label="Playlist"
           className={
-            layout === "split"
-              ? "min-w-0"
-              : "min-w-0 xl:mx-auto xl:w-full xl:max-w-4xl"
+            split ? "min-w-0" : "min-w-0 xl:mx-auto xl:w-full xl:max-w-4xl"
           }
         >
           <CurriculumAccordion
             curriculum={curriculum}
             canAccessContent={canAccessContent}
-            coverImageUrl={coverImageUrl}
+            coverImageUrl={course.coverImageUrl}
             activeLessonId={lesson.id}
             hrefFor={hrefFor}
             title="Playlist"
@@ -187,6 +262,8 @@ export function LessonWatch({
           />
         </aside>
       </div>
+
+      <CourseInfo course={course} />
     </div>
   );
 }

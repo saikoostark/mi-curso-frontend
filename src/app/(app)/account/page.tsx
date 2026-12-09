@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ApiError, api } from "@/lib/api";
 import { useSession } from "@/lib/auth/session";
 import { Dialog } from "@/components/dialog";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ImageCropDialog } from "@/components/image-crop-dialog";
 import { uploadErrorMessage, uploadMediaFile } from "@/components/media-upload";
 import { PasswordInput } from "@/components/form-field";
@@ -28,6 +29,7 @@ export default function ProfilePage() {
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [confirmAvatarRemove, setConfirmAvatarRemove] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");
 
   if (!user) {
@@ -163,7 +165,7 @@ export default function ProfilePage() {
                   type="button"
                   className={btn("ghost", "px-3 py-1.5 text-xs text-red-500")}
                   disabled={avatarBusy}
-                  onClick={() => void removeAvatar()}
+                  onClick={() => setConfirmAvatarRemove(true)}
                 >
                   Remove
                 </button>
@@ -258,6 +260,19 @@ export default function ProfilePage() {
           </button>
         </form>
       </Dialog>
+
+      <ConfirmDialog
+        open={confirmAvatarRemove}
+        title="Remove your photo?"
+        description="Your profile picture will be cleared and the initial avatar shown instead."
+        confirmLabel="Remove"
+        busy={avatarBusy}
+        onConfirm={() => {
+          setConfirmAvatarRemove(false);
+          void removeAvatar();
+        }}
+        onClose={() => setConfirmAvatarRemove(false)}
+      />
     </div>
   );
 }

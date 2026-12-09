@@ -13,11 +13,13 @@ import type {
   SectionView,
 } from "@/lib/types";
 import { Dialog } from "@/components/dialog";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
   UploadButton,
   uploadErrorMessage,
   uploadMediaFile,
 } from "@/components/media-upload";
+import { ImageUploadButton } from "@/components/image-upload-button";
 import { btn, cardCls, chipCls, inputCls } from "@/lib/ui";
 import { Field } from "@/lib/ui";
 import { reportApiError, type FieldErrors } from "@/lib/form-errors";
@@ -40,6 +42,11 @@ export default function CurriculumPage() {
   const [renameErrors, setRenameErrors] = useState<FieldErrors>({});
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<
+    | { kind: "section"; section: SectionView }
+    | { kind: "lesson"; section: SectionView; lesson: LessonView }
+    | null
+  >(null);
 
   const load = useCallback(async () => {
     try {
@@ -101,6 +108,25 @@ export default function CurriculumPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function confirmDelete() {
+    const target = pendingDelete;
+    if (!target) {
+      return;
+    }
+    setPendingDelete(null);
+    if (target.kind === "section") {
+      await act(
+        () => api.deleteSection(courseId, target.section.id),
+        "Section deleted.",
+      );
+      return;
+    }
+    await act(
+      () => api.deleteLesson(courseId, target.section.id, target.lesson.id),
+      "Lesson deleted.",
+    );
   }
 
   async function moveSection(section: SectionView, dir: -1 | 1) {
@@ -308,10 +334,7 @@ export default function CurriculumPage() {
                     className={btn("ghost", "px-2 py-1 text-red-500")}
                     disabled={busy}
                     onClick={() =>
-                      void act(
-                        () => api.deleteSection(courseId, section.id),
-                        "Section deleted.",
-                      )
+                      setPendingDelete({ kind: "section", section })
                     }
                   >
                     Delete
@@ -371,15 +394,7 @@ export default function CurriculumPage() {
                         className={btn("ghost", "px-2 py-1 text-red-500")}
                         disabled={busy}
                         onClick={() =>
-                          void act(
-                            () =>
-                              api.deleteLesson(
-                                courseId,
-                                section.id,
-                                lesson.id,
-                              ),
-                            "Lesson deleted.",
-                          )
+                          setPendingDelete({ kind: "lesson", section, lesson })
                         }
                       >
                         Delete
@@ -450,6 +465,31 @@ export default function CurriculumPage() {
           <button className={btn("primary", "w-full")}>Save</button>
         </form>
       </Dialog>
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title={
+          pendingDelete?.kind === "section"
+            ? "Delete this section?"
+            : "Delete this lesson?"
+        }
+        description={
+          pendingDelete?.kind === "section" ? (
+            <>
+              <strong>{pendingDelete.section.title}</strong> and every lesson
+              inside it will be deleted. This cannot be undone.
+            </>
+          ) : pendingDelete?.kind === "lesson" ? (
+            <>
+              <strong>{pendingDelete.lesson.title}</strong> will be deleted from
+              the curriculum. This cannot be undone.
+            </>
+          ) : null
+        }
+        busy={busy}
+        onConfirm={() => void confirmDelete()}
+        onClose={() => setPendingDelete(null)}
+      />
     </div>
   );
 }
@@ -481,6 +521,9 @@ function LessonDialog({
   const [busy, setBusy] = useState(false);
   const [videoBusy, setVideoBusy] = useState(false);
   const [videoStatus, setVideoStatus] = useState("");
+  const [pendingAttachment, setPendingAttachment] = useState<
+    LessonAttachmentView | null
+  >(null);
 
   function lessonFrom(data: CurriculumView, id: string): LessonView | null {
     for (const section of data.sections) {
@@ -609,6 +652,7 @@ function LessonDialog({
   }
 
   return (
+    <>
     <Dialog
       open
       title={lesson ? "Edit lesson" : "New lesson"}
@@ -680,36 +724,19 @@ function LessonDialog({
 
         <Field label="Thumbnail (optional)">
           <div className="space-y-2">
-            {thumbnailUrl ? (
-              <div className="flex items-center gap-3">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={thumbnailUrl}
-                  alt="Lesson thumbnail"
-                  className="h-16 w-28 rounded-lg border border-[var(--line)] object-cover"
-                />
-                <button
-                  type="button"
-                  className="text-xs font-bold text-red-500"
-                  onClick={() => setThumbnailUrl("")}
-                >
-                  Remove
-                </button>
-              </div>
-            ) : (
-              <p className="text-xs text-[var(--muted)]">
-                Leave it empty and a thumbnail is made from the video.
-              </p>
-            )}
-            <UploadButton
-              label={thumbnailUrl ? "Replace thumbnail" : "Upload thumbnail"}
-              accept="image/*"
-              onUploaded={(asset) => {
-                if (asset.publicUrl) {
-                  setThumbnailUrl(asset.publicUrl);
-                }
-              }}
+            <ImageUploadButton
+              value={thumbnailUrl || null}
+              onChange={setThumbnailUrl}
+              onRemove={() => setThumbnailUrl("")}
+              aspectRatio={16 / 9}
+              outputWidth={1280}
+              outputHeight={720}
+              title="Crop lesson thumbnail"
+              hint="The player and the lesson list show this 16:9 image."
             />
+            <p className="text-xs text-[var(--muted)]">
+              Leave it empty and a thumbnail is made from the video.
+            </p>
           </div>
         </Field>
 
@@ -731,7 +758,7 @@ function LessonDialog({
                     <button
                       type="button"
                       className="shrink-0 text-red-500"
-                      onClick={() => void detachAttachment(attachment.id)}
+                      onClick={() => setPendingAttachment(attachment)}
                     >
                       Remove
                     </button>
@@ -783,5 +810,28 @@ function LessonDialog({
         </button>
       </form>
     </Dialog>
+
+    <ConfirmDialog
+      open={pendingAttachment !== null}
+      title="Remove this file?"
+      description={
+        pendingAttachment ? (
+          <>
+            <strong>{pendingAttachment.name}</strong> will be detached from the
+            lesson.
+          </>
+        ) : null
+      }
+      confirmLabel="Remove"
+      onConfirm={() => {
+        const target = pendingAttachment;
+        setPendingAttachment(null);
+        if (target) {
+          void detachAttachment(target.id);
+        }
+      }}
+      onClose={() => setPendingAttachment(null)}
+    />
+    </>
   );
 }

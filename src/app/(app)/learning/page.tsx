@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { ApiError, api } from "@/lib/api";
 import type { EnrollmentView } from "@/lib/types";
 import { Pager } from "@/components/pager";
+import { CourseCard } from "@/components/course-card";
 import { btn, cardCls, chipCls } from "@/lib/ui";
 
 export default function LearningPage() {
@@ -65,28 +66,29 @@ export default function LearningPage() {
       ) : (
         <ul className="mt-8 grid gap-4 sm:grid-cols-2">
           {rows.map((enrollment) => (
-            <li
-              key={enrollment.id}
-              className={`${cardCls} flex flex-col p-6`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className={chipCls}>{enrollment.course.status}</span>
-                {enrollment.status === "revoked" ? (
-                  <span className={`${chipCls} text-red-500`}>revoked</span>
-                ) : null}
-              </div>
-              <h2 className="mt-3 font-[family-name:var(--font-display)] text-lg font-bold">
-                {enrollment.course.title}
-              </h2>
-              <p className="mt-1 text-xs text-[var(--muted)]">
-                Enrolled {new Date(enrollment.enrolledAt).toLocaleDateString()}
-              </p>
-              <Link
+            <li key={enrollment.id}>
+              <CourseCard
+                variant="shelf"
                 href={`/learning/${enrollment.course.id}`}
-                className={btn("primary", "mt-4 self-start px-4 py-1.5 text-xs")}
-              >
-                Open course →
-              </Link>
+                title={enrollment.course.title}
+                badges={
+                  <>
+                    <span className={chipCls}>{enrollment.course.status}</span>
+                    {enrollment.status === "revoked" ? (
+                      <span className={`${chipCls} text-red-500`}>revoked</span>
+                    ) : null}
+                  </>
+                }
+                meta={`Enrolled ${new Date(enrollment.enrolledAt).toLocaleDateString()}`}
+                actions={
+                  <Link
+                    href={`/learning/${enrollment.course.id}`}
+                    className={btn("primary", "px-4 py-1.5 text-xs")}
+                  >
+                    Open course →
+                  </Link>
+                }
+              />
             </li>
           ))}
         </ul>

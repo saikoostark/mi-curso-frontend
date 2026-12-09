@@ -7,6 +7,7 @@ import { ApiError, api } from "@/lib/api";
 import type { SessionView } from "@/lib/types";
 import { useSession } from "@/lib/auth/session";
 import { Dialog } from "@/components/dialog";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { btn, cardCls, chipCls } from "@/lib/ui";
 
 export default function SessionsPage() {
@@ -14,6 +15,7 @@ export default function SessionsPage() {
   const router = useRouter();
   const [sessions, setSessions] = useState<SessionView[] | null>(null);
   const [confirm, setConfirm] = useState<"all" | "others" | null>(null);
+  const [revoking, setRevoking] = useState<SessionView | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function load() {
@@ -56,6 +58,7 @@ export default function SessionsPage() {
     try {
       await api.revokeSession(id);
       toast.success("Session revoked.");
+      setRevoking(null);
       await load();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Revoke failed.");
@@ -137,7 +140,7 @@ export default function SessionsPage() {
               {!session.current ? (
                 <button
                   className={btn("secondary")}
-                  onClick={() => void revoke(session.id)}
+                  onClick={() => setRevoking(session)}
                 >
                   Revoke
                 </button>
@@ -177,6 +180,26 @@ export default function SessionsPage() {
           </button>
         </div>
       </Dialog>
+
+      <ConfirmDialog
+        open={revoking !== null}
+        title="Revoke this session?"
+        description={
+          revoking ? (
+            <>
+              <strong>{revoking.userAgent ?? "This device"}</strong> will be
+              signed out immediately. It can sign in again with your password.
+            </>
+          ) : null
+        }
+        confirmLabel="Revoke"
+        onConfirm={() => {
+          if (revoking) {
+            void revoke(revoking.id);
+          }
+        }}
+        onClose={() => setRevoking(null)}
+      />
     </div>
   );
 }

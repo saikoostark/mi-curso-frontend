@@ -133,10 +133,10 @@ export function formatTime(seconds: number): string {
 }
 
 /**
- * How the page arranges the player and the lesson list:
- * `split` puts the list beside the video, `stage` puts it below a wide video.
+ * Video size chosen by the page: `normal` keeps the page grid, `theater`
+ * stretches the player across the page and pushes the list below it.
  */
-export type HlsPlayerLayout = "split" | "stage";
+export type HlsPlayerMode = "normal" | "theater";
 
 const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2];
 
@@ -216,22 +216,21 @@ function ShrinkIcon() {
   );
 }
 
-/** Wide video with the lesson list below it. */
-function StageLayoutIcon() {
+/** Theater mode: the video takes the full page width. */
+function TheaterIcon() {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true" className="size-5">
-      <rect x="3" y="4" width="18" height="10" rx="2" />
-      <path d="M3 18h18" strokeLinecap="round" />
+      <rect x="2" y="6" width="20" height="12" rx="2" />
     </svg>
   );
 }
 
-/** Video beside the lesson list. */
-function SplitLayoutIcon() {
+/** Normal mode: the video shares the page with the playlist. */
+function NormalIcon() {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true" className="size-5">
-      <rect x="3" y="4" width="12" height="16" rx="2" />
-      <path d="M18 5.5v13" strokeLinecap="round" />
+      <rect x="3" y="5" width="12" height="14" rx="2" />
+      <path d="M19 7.5v9" strokeLinecap="round" />
     </svg>
   );
 }
@@ -364,16 +363,19 @@ function ControlMenu({
 export function HlsPlayer({
   src,
   title,
-  layout,
-  onToggleLayout,
+  poster,
+  mode = "normal",
+  onToggleMode,
   createEngine = createHlsEngine,
 }: {
   src: string;
   title?: string;
-  /** Current page layout, mirrored by the layout button when it is shown. */
-  layout?: HlsPlayerLayout;
-  /** When set, the control bar draws a layout toggle button. */
-  onToggleLayout?: () => void;
+  /** Shown before playback; pass only when the lesson really has one. */
+  poster?: string | null;
+  /** Current video size mode, mirrored by the mode button when it is shown. */
+  mode?: HlsPlayerMode;
+  /** When set, the control bar draws the normal/theater toggle. */
+  onToggleMode?: () => void;
   createEngine?: HlsEngineFactory;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -736,6 +738,7 @@ export function HlsPlayer({
       <video
         ref={videoRef}
         playsInline
+        poster={poster ?? undefined}
         aria-label={title}
         onClick={togglePlay}
         onDoubleClick={() => void toggleFullscreen()}
@@ -888,19 +891,21 @@ export function HlsPlayer({
                 onOpenChange={(open) => setOpenMenus((count) => Math.max(0, count + (open ? 1 : -1)))}
               />
             )}
-            {onToggleLayout ? (
+            {onToggleMode ? (
               <button
                 type="button"
-                aria-label="Change layout"
-                title={
-                  layout === "split"
-                    ? "Make the video full width"
-                    : "Put the lessons beside the video"
+                aria-label={
+                  mode === "theater" ? "Normal video size" : "Theater video size"
                 }
-                onClick={onToggleLayout}
-                className={`${controlButton} hidden md:grid`}
+                title={
+                  mode === "theater"
+                    ? "Use the normal video size"
+                    : "Make the video full width"
+                }
+                onClick={onToggleMode}
+                className={`${controlButton} hidden sm:grid`}
               >
-                {layout === "split" ? <SplitLayoutIcon /> : <StageLayoutIcon />}
+                {mode === "theater" ? <NormalIcon /> : <TheaterIcon />}
               </button>
             ) : null}
             {pipSupported && (

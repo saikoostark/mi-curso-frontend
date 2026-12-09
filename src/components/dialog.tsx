@@ -41,7 +41,7 @@ export function Dialog({
       }}
     >
       <div
-        className="w-full max-w-lg rounded-2xl border border-[var(--line)] bg-[var(--bg)] p-6 shadow-2xl"
+        className="max-h-[calc(100vh-2rem)] w-full max-w-lg overflow-y-auto rounded-2xl border border-[var(--line)] bg-[var(--bg)] p-6 shadow-2xl"
         role="dialog"
         aria-modal="true"
         aria-label={title}
