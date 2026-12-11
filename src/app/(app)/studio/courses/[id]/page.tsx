@@ -13,6 +13,7 @@ import {
   type CourseFormValue,
 } from "@/components/course-fields";
 import { Dialog } from "@/components/dialog";
+import { CourseCoupons } from "@/components/course-coupons";
 import { reportApiError, type FieldErrors } from "@/lib/form-errors";
 import { btn, cardCls, chipCls } from "@/lib/ui";
 import { centsToDollars } from "@/lib/course";
@@ -169,6 +170,8 @@ export default function EditCoursePage() {
           </Link>
         </div>
       </form>
+
+      <CourseCoupons courseId={course.id} />
 
       <div className="mt-8 rounded-2xl border border-red-500/30 p-6">
         <h2 className="font-[family-name:var(--font-display)] font-bold text-red-500">

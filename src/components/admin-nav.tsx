@@ -15,6 +15,7 @@ const LINKS = [
   { href: "/admin/users", label: "Users", attribute: "users:read" },
   { href: "/admin/groups", label: "Groups", attribute: "groups:read" },
   { href: "/admin/courses", label: "Courses", attribute: "courses:read" },
+  { href: "/admin/coupons", label: "Coupons", attribute: "coupons:read" },
   {
     href: "/admin/catalogs",
     label: "Catalogs",

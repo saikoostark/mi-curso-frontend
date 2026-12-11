@@ -131,6 +131,8 @@ export interface CourseView {
   visibility: CourseVisibility;
   status: CourseStatus;
   enrollmentCount: number;
+  /** Sum of lesson durations, in seconds. */
+  durationSeconds: number;
   /** Mean star rating rounded to two decimals; null when unrated. */
   ratingAverage: number | null;
   ratingCount: number;
@@ -149,6 +151,8 @@ export interface CourseViewerState {
   enrollmentStatus: 'active' | 'revoked' | null;
   canAccessContent: boolean;
   isPurchasable: boolean;
+  /** Set while an owner or admin previews the course as a learner. */
+  previewAs: 'anonymous' | 'student' | null;
 }
 
 // Wallets & enrollments
@@ -521,4 +525,72 @@ export interface UpdateCatalogInput {
 
 export interface AdminCreateCourseInput extends CreateCourseInput {
   ownerId: string;
+}
+
+// Coupons
+export type CouponType = 'percent' | 'fixed';
+
+export interface CouponView {
+  id: string;
+  courseId: string;
+  courseTitle?: string;
+  code: string;
+  title: string;
+  type: CouponType;
+  /** Percent 1-100, or USD cents for a fixed discount. */
+  value: number;
+  active: boolean;
+  startsAt: string | null;
+  expiresAt: string | null;
+  maxRedemptions: number | null;
+  redemptionCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CouponValidationView {
+  couponId: string;
+  code: string;
+  title: string;
+  priceCents: number;
+  discountCents: number;
+  finalPriceCents: number;
+}
+
+export interface CreateCouponInput {
+  code: string;
+  title: string;
+  type: CouponType;
+  value: number;
+  active?: boolean;
+  startsAt?: string | null;
+  expiresAt?: string | null;
+  maxRedemptions?: number | null;
+}
+
+export interface UpdateCouponInput {
+  code?: string;
+  title?: string;
+  type?: CouponType;
+  value?: number;
+  active?: boolean;
+  startsAt?: string | null;
+  expiresAt?: string | null;
+  maxRedemptions?: number | null;
+}
+
+/** Filters supported by the public course discovery list. */
+export interface CourseFilters {
+  page?: number;
+  limit?: number;
+  catalogId?: string;
+  catalogIds?: string[];
+  search?: string;
+  minPriceCents?: number;
+  maxPriceCents?: number;
+  minDurationSeconds?: number;
+  maxDurationSeconds?: number;
+  minRating?: number;
+  sort?: string;
+  order?: string;
 }

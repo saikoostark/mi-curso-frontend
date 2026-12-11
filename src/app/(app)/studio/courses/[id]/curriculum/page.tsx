@@ -420,7 +420,12 @@ export default function CurriculumPage() {
           courseId={courseId}
           sectionId={draft.sectionId}
           lesson={draft.lesson}
-          onClose={() => setDraft(null)}
+          onClose={() => {
+            setDraft(null);
+            // The video is saved as soon as it uploads, even if the dialog is
+            // closed during transcoding, so refresh the list on close.
+            void load();
+          }}
           onSaved={() => {
             setDraft(null);
             void load();
@@ -507,6 +512,9 @@ function LessonDialog({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  // A new lesson is created as soon as a video finishes uploading, so the
+  // dialog switches from "create" to "update" without losing the video.
+  const [current, setCurrent] = useState<LessonView | null>(lesson);
   const [title, setTitle] = useState(lesson?.title ?? "");
   const [description, setDescription] = useState(lesson?.description ?? "");
   /** Video uploaded in this dialog; null keeps the lesson's current video. */
@@ -535,6 +543,36 @@ function LessonDialog({
     return null;
   }
 
+  /**
+   * Binds an uploaded video to the lesson before transcoding finishes.
+   *
+   * A new lesson is created on the spot (with a placeholder title when the
+   * form is still empty) so that closing the page mid-transcode cannot lose
+   * the upload: the asset id is already persisted on the lesson.
+   */
+  async function persistVideo(asset: MediaAssetView): Promise<string> {
+    if (current) {
+      await api.updateLesson(courseId, sectionId, current.id, {
+        videoAssetId: asset.id,
+      });
+      return current.id;
+    }
+
+    const created = await api.createLesson(courseId, sectionId, {
+      title: title.trim() || "Untitled lesson",
+      description: description || null,
+      isPreview,
+      videoAssetId: asset.id,
+    });
+    for (const pending of pendingAssets) {
+      await api.attachLessonMedia(courseId, sectionId, created.id, pending.id);
+    }
+    setPendingAssets([]);
+    setCurrent(created);
+    setTitle(created.title);
+    return created.id;
+  }
+
   async function handleVideoUpload(file: File) {
     setVideoBusy(true);
     setVideoStatus("Uploading… 0%");
@@ -542,6 +580,14 @@ function LessonDialog({
       let asset = await uploadMediaFile(file, (percent) =>
         setVideoStatus(`Uploading… ${percent}%`),
       );
+
+      // Save the association now, not on form submit: transcoding is
+      // asynchronous and may outlive this page.
+      setVideoStatus("Saving…");
+      const lessonId = await persistVideo(asset);
+      setVideoAsset(asset);
+      toast.success("Video uploaded and saved — transcoding continues.");
+
       setVideoStatus("Transcoding…");
       while (asset.status === "uploaded" || asset.status === "processing") {
         await new Promise((resolve) => setTimeout(resolve, 2500));
@@ -551,7 +597,12 @@ function LessonDialog({
         throw new Error(asset.errorMessage ?? "Transcoding failed.");
       }
       setVideoAsset(asset);
-      toast.success("Video ready — it will be saved with the lesson.");
+      if (asset.durationSeconds != null) {
+        await api.updateLesson(courseId, sectionId, lessonId, {
+          durationSeconds: asset.durationSeconds,
+        });
+      }
+      toast.success("Video ready.");
     } catch (err) {
       toast.error(uploadErrorMessage(err));
     } finally {
@@ -561,7 +612,7 @@ function LessonDialog({
   }
 
   async function addAttachment(asset: MediaAssetView) {
-    if (!lesson) {
+    if (!current) {
       setPendingAssets((prev) =>
         prev.some((item) => item.id === asset.id) ? prev : [...prev, asset],
       );
@@ -571,10 +622,10 @@ function LessonDialog({
       const data = await api.attachLessonMedia(
         courseId,
         sectionId,
-        lesson.id,
+        current.id,
         asset.id,
       );
-      setAttachments(lessonFrom(data, lesson.id)?.attachments ?? []);
+      setAttachments(lessonFrom(data, current.id)?.attachments ?? []);
       toast.success("File attached.");
     } catch (err) {
       toast.error(
@@ -584,17 +635,17 @@ function LessonDialog({
   }
 
   async function detachAttachment(attachmentId: string) {
-    if (!lesson) {
+    if (!current) {
       return;
     }
     try {
       const data = await api.detachLessonMedia(
         courseId,
         sectionId,
-        lesson.id,
+        current.id,
         attachmentId,
       );
-      setAttachments(lessonFrom(data, lesson.id)?.attachments ?? []);
+      setAttachments(lessonFrom(data, current.id)?.attachments ?? []);
       toast.success("Attachment removed.");
     } catch (err) {
       toast.error(
@@ -615,13 +666,15 @@ function LessonDialog({
       ...(videoAsset
         ? {
             videoAssetId: videoAsset.id,
-            durationSeconds: videoAsset.durationSeconds,
+            ...(videoAsset.durationSeconds != null
+              ? { durationSeconds: videoAsset.durationSeconds }
+              : {}),
           }
         : {}),
     };
     try {
-      if (lesson) {
-        await api.updateLesson(courseId, sectionId, lesson.id, {
+      if (current) {
+        await api.updateLesson(courseId, sectionId, current.id, {
           title: title.trim(),
           description: description || null,
           isPreview,
@@ -643,7 +696,7 @@ function LessonDialog({
           );
         }
       }
-      toast.success(lesson ? "Lesson updated." : "Lesson added.");
+      toast.success(current ? "Lesson updated." : "Lesson added.");
       onSaved();
     } catch (err) {
       setErrors(reportApiError(err, "Could not save lesson."));
@@ -655,7 +708,7 @@ function LessonDialog({
     <>
     <Dialog
       open
-      title={lesson ? "Edit lesson" : "New lesson"}
+      title={current ? "Edit lesson" : "New lesson"}
       onClose={onClose}
     >
       <form onSubmit={save} className="space-y-4">
@@ -685,8 +738,8 @@ function LessonDialog({
             <div className="flex flex-wrap items-center gap-2">
               <span className="min-w-0 flex-1 truncate text-xs text-[var(--muted)]">
                 {videoAsset
-                  ? `${videoAsset.originalName} — ready`
-                  : lesson?.hasVideo
+                  ? `${videoAsset.originalName} — ${videoAsset.status === "ready" ? "ready" : "processing"}`
+                  : current?.hasVideo
                     ? "Current video is kept."
                     : "No video yet."}
               </span>
@@ -695,7 +748,7 @@ function LessonDialog({
               >
                 {videoBusy
                   ? videoStatus || "Uploading…"
-                  : lesson?.hasVideo || videoAsset
+                  : current?.hasVideo || videoAsset
                     ? "Replace video"
                     : "Upload video"}
                 <input
@@ -715,8 +768,8 @@ function LessonDialog({
             </div>
             {videoBusy ? (
               <p className="text-xs text-[var(--muted)]">
-                Keep this dialog open while the video is processed. You can
-                upload the thumbnail while it runs.
+                The video is saved as soon as it uploads. Transcoding keeps
+                running if you leave this page; reload to see it ready.
               </p>
             ) : null}
           </div>
@@ -789,7 +842,7 @@ function LessonDialog({
               label="Upload file"
               onUploaded={(asset) => addAttachment(asset)}
             />
-            {!lesson && pendingAssets.length > 0 ? (
+            {!current && pendingAssets.length > 0 ? (
               <p className="text-xs text-[var(--muted)]">
                 These attach automatically when you save the lesson.
               </p>
@@ -806,7 +859,7 @@ function LessonDialog({
           Free preview (visible before enrolling)
         </label>
         <button className={btn("primary", "w-full")} disabled={busy}>
-          {busy ? "Saving…" : lesson ? "Save lesson" : "Add lesson"}
+          {busy ? "Saving…" : current ? "Save lesson" : "Add lesson"}
         </button>
       </form>
     </Dialog>

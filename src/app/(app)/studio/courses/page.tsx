@@ -8,7 +8,7 @@ import type { CourseView } from "@/lib/types";
 import { Pager } from "@/components/pager";
 import { CourseCard } from "@/components/course-card";
 import { btn, cardCls, chipCls, inputCls } from "@/lib/ui";
-import { formatPrice } from "@/lib/course";
+import { formatDuration, formatPrice } from "@/lib/course";
 
 const STATUS_STYLE: Record<string, string> = {
   published: "text-[var(--accent)] border-[var(--accent)]/40",
@@ -136,7 +136,7 @@ export default function StudioCoursesPage() {
                   count: course.ratingCount,
                   commentCount: course.commentCount,
                 }}
-                meta={`${formatPrice(course.priceCents)} · ${course.visibility} · ${course.enrollmentCount} enrolled`}
+                meta={`${formatPrice(course.priceCents)} · ${course.visibility}${formatDuration(course.durationSeconds) ? ` · ${formatDuration(course.durationSeconds)}` : ""} · ${course.enrollmentCount} enrolled`}
                 actions={
                   <>
                     <Link

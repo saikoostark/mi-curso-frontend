@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useParams, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { ApiError, api } from "@/lib/api";
 import { useSession } from "@/lib/auth/session";
 import type { CourseView, CurriculumView, LessonView } from "@/lib/types";
@@ -16,11 +16,15 @@ import { btn, cardCls } from "@/lib/ui";
  * The course page only lists the curriculum; a lesson opens here, with the
  * rest of the course as a playlist beside the player.
  */
-export default function LessonWatchPage() {
+function LessonWatchPage() {
   const params = useParams<{ id: string; lessonId: string }>();
+  const searchParams = useSearchParams();
   const { status, user } = useSession();
   const courseId = params.id;
   const lessonId = params.lessonId;
+  const rawViewAs = searchParams.get("viewAs");
+  const viewAs =
+    rawViewAs === "anonymous" || rawViewAs === "student" ? rawViewAs : null;
 
   const [course, setCourse] = useState<CourseView | null>(null);
   const [curriculum, setCurriculum] = useState<CurriculumView | null>(null);
@@ -34,8 +38,8 @@ export default function LessonWatchPage() {
     let cancelled = false;
     (async () => {
       try {
-        const courseData = await api.getCourse(courseId);
-        const curriculumData = await api.getCurriculum(courseId);
+        const courseData = await api.getCourse(courseId, viewAs);
+        const curriculumData = await api.getCurriculum(courseId, viewAs);
         if (!cancelled) {
           setCourse(courseData);
           setCurriculum(curriculumData);
@@ -53,7 +57,7 @@ export default function LessonWatchPage() {
     return () => {
       cancelled = true;
     };
-  }, [courseId, status]);
+  }, [courseId, status, viewAs]);
 
   if (notFound) {
     return (
@@ -145,5 +149,13 @@ export default function LessonWatchPage() {
       />
       <LessonComments {...commentProps} />
     </div>
+  );
+}
+
+export default function LessonWatchRoute() {
+  return (
+    <Suspense fallback={null}>
+      <LessonWatchPage />
+    </Suspense>
   );
 }

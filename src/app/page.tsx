@@ -47,10 +47,10 @@ export default async function Landing() {
               Explore the catalogue
             </Link>
             <Link
-              href="/catalogs"
+              href="/courses"
               className="rounded-full border border-[var(--line)] px-8 py-3 text-sm font-bold text-[var(--text)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
             >
-              Browse fields
+              Filter by field
             </Link>
           </div>
           {stats.courses > 0 ? (
@@ -137,7 +137,7 @@ export default async function Landing() {
                 }}
                 meta={
                   course.lessons > 0
-                    ? `${course.lessons} lessons`
+                    ? `${course.lessons} lessons${course.hours > 0 ? ` · ~${course.hours}h` : ""}`
                     : `${course.enrollmentCount} enrolled`
                 }
               />
@@ -175,10 +175,10 @@ export default async function Landing() {
             </div>
             <p className="mt-6 text-center text-sm">
               <Link
-                href="/catalogs"
+                href="/courses"
                 className="font-bold text-[var(--accent)] hover:underline"
               >
-                See every field →
+                See every course →
               </Link>
             </p>
           </div>
@@ -241,7 +241,7 @@ export default async function Landing() {
             <Link href="/courses" className="hover:text-[var(--accent)]">
               Catalogue
             </Link>
-            <Link href="/catalogs" className="hover:text-[var(--accent)]">
+            <Link href="/courses" className="hover:text-[var(--accent)]">
               Fields of study
             </Link>
             <a href="#how" className="hover:text-[var(--accent)]">

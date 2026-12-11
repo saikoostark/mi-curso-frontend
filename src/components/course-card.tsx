@@ -38,6 +38,8 @@ export interface CourseCardProps {
   /** Buttons shown under (or beside) the card content. */
   actions?: ReactNode;
   variant?: CourseCardVariant;
+  /** Tighter padding and type, for dense multi-column grids. */
+  compact?: boolean;
 }
 
 const DEFAULT_GRADIENT =
@@ -141,6 +143,7 @@ export function CourseCard({
   meta,
   actions,
   variant = "grid",
+  compact = false,
 }: CourseCardProps) {
   const titleLink = (
     <Link
@@ -231,37 +234,61 @@ export function CourseCard({
           className="aspect-video w-full"
         />
         {badges ? (
-          <span className="absolute top-3 left-3 flex flex-wrap gap-1.5">
+          <span
+            className={`absolute flex flex-wrap gap-1 ${compact ? "top-2 left-2" : "top-3 left-3 gap-1.5"}`}
+          >
             {badges}
           </span>
         ) : null}
         {price ? (
-          <span className="absolute right-3 bottom-3 rounded-full bg-black/40 px-3 py-1 text-xs font-bold text-white backdrop-blur">
+          <span
+            className={`absolute rounded-full bg-black/50 font-bold text-white backdrop-blur ${
+              compact
+                ? "right-2 bottom-2 px-2 py-0.5 text-[11px]"
+                : "right-3 bottom-3 px-3 py-1 text-xs"
+            }`}
+          >
             {price}
           </span>
         ) : null}
       </div>
-      <div className="flex flex-1 flex-col p-5">
-        <h3 className="font-[family-name:var(--font-display)] text-lg leading-snug font-bold group-hover:text-[var(--accent)]">
+      <div className={`flex flex-1 flex-col ${compact ? "p-3.5" : "p-5"}`}>
+        <h3
+          className={`font-[family-name:var(--font-display)] leading-snug font-bold group-hover:text-[var(--accent)] ${
+            compact ? "text-sm" : "text-lg"
+          }`}
+        >
           {title}
         </h3>
         {description ? (
-          <p className="mt-1 line-clamp-2 flex-1 text-sm leading-relaxed text-[var(--muted)]">
+          <p
+            className={`line-clamp-2 flex-1 text-[var(--muted)] ${
+              compact ? "mt-1 text-xs leading-snug" : "mt-1 text-sm leading-relaxed"
+            }`}
+          >
             {description}
           </p>
         ) : (
           <div className="flex-1" />
         )}
         {rating ? (
-          <div className="mt-3">
+          <div className={compact ? "mt-2" : "mt-3"}>
             <RatingLine rating={rating} />
           </div>
         ) : null}
         {author || meta ? (
-          <div className="mt-4 flex items-center justify-between gap-3 text-sm">
+          <div
+            className={`flex items-center justify-between gap-2 ${
+              compact ? "mt-3 text-xs" : "mt-4 gap-3 text-sm"
+            }`}
+          >
             {author ? <AuthorLine author={author} /> : <span />}
             {meta ? (
-              <span className="shrink-0 text-xs font-semibold text-[var(--muted)]">
+              <span
+                className={`shrink-0 font-semibold text-[var(--muted)] ${
+                  compact ? "text-[10px]" : "text-xs"
+                }`}
+              >
                 {meta}
               </span>
             ) : null}

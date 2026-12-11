@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import type { CurriculumView, LessonView, SectionView } from "@/lib/types";
 import { cardCls, chipCls } from "@/lib/ui";
+import { formatDuration } from "@/lib/course";
 
 /**
  * Whether this caller may play the lesson.
@@ -141,6 +142,9 @@ export function CurriculumAccordion({
         </h2>
         <span className="text-xs text-[var(--muted)]">
           {curriculum.totalLessons} lessons
+          {curriculum.totalDurationSeconds > 0
+            ? ` · ${formatDuration(curriculum.totalDurationSeconds)}`
+            : ""}
         </span>
       </div>
 

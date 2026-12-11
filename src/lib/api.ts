@@ -7,7 +7,11 @@ import type {
   AuditLogView,
   CatalogTree,
   CourseCommentView,
+  CourseFilters,
   CourseView,
+  CouponValidationView,
+  CouponView,
+  CreateCouponInput,
   CreateCatalogInput,
   CreateCourseInput,
   CreateGroupInput,
@@ -37,6 +41,7 @@ import type {
   SessionData,
   SessionView,
   UpdateCatalogInput,
+  UpdateCouponInput,
   UpdateCourseInput,
   UpdateGroupInput,
   UpdateLessonInput,
@@ -365,22 +370,33 @@ export const api = {
     return request<CatalogTree>('/catalogs');
   },
 
-  getCourse(id: string): Promise<CourseView> {
-    return request<CourseView>(`/courses/${id}`);
+  getCourse(
+    id: string,
+    viewAs?: 'anonymous' | 'student' | null,
+  ): Promise<CourseView> {
+    const qs = viewAs ? `?viewAs=${viewAs}` : '';
+    return request<CourseView>(`/courses/${id}${qs}`);
   },
 
-  listPublicCourses(params: {
-    page?: number;
-    limit?: number;
-    catalogId?: string;
-    search?: string;
-    sort?: string;
-    order?: string;
-  } = {}): Promise<Page<CourseView>> {
+  listPublicCourses(params: CourseFilters = {}): Promise<Page<CourseView>> {
     const q = new URLSearchParams();
-    if (params.page) q.set('page', String(params.page));
-    if (params.limit) q.set('limit', String(params.limit));
+    const numberParams = [
+      'page',
+      'limit',
+      'minPriceCents',
+      'maxPriceCents',
+      'minDurationSeconds',
+      'maxDurationSeconds',
+      'minRating',
+    ] as const;
+    for (const key of numberParams) {
+      const value = params[key];
+      if (value !== undefined) q.set(key, String(value));
+    }
     if (params.catalogId) q.set('catalogId', params.catalogId);
+    if (params.catalogIds?.length) {
+      q.set('catalogIds', params.catalogIds.join(','));
+    }
     if (params.search) q.set('search', params.search);
     if (params.sort) q.set('sort', params.sort);
     if (params.order) q.set('order', params.order);
@@ -388,8 +404,12 @@ export const api = {
     return request<Page<CourseView>>(`/courses${qs ? `?${qs}` : ''}`);
   },
 
-  getCurriculum(courseId: string): Promise<CurriculumView> {
-    return request<CurriculumView>(`/courses/${courseId}/curriculum`);
+  getCurriculum(
+    courseId: string,
+    viewAs?: 'anonymous' | 'student' | null,
+  ): Promise<CurriculumView> {
+    const qs = viewAs ? `?viewAs=${viewAs}` : '';
+    return request<CurriculumView>(`/courses/${courseId}/curriculum${qs}`);
   },
 
   listCourseComments(
@@ -733,11 +753,101 @@ export const api = {
   },
 
   // Commerce.
-  enroll(courseId: string, idempotencyKey: string): Promise<PurchaseOutcome> {
+  enroll(
+    courseId: string,
+    idempotencyKey: string,
+    couponCode?: string,
+  ): Promise<PurchaseOutcome> {
     return request<PurchaseOutcome>(`/courses/${courseId}/enrollment`, {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
-      body: JSON.stringify({}),
+      body: JSON.stringify(couponCode ? { couponCode } : {}),
+    });
+  },
+
+  // Course coupons
+  listCourseCoupons(courseId: string): Promise<{ coupons: CouponView[] }> {
+    return request<{ coupons: CouponView[] }>(`/courses/${courseId}/coupons`);
+  },
+
+  createCourseCoupon(
+    courseId: string,
+    input: CreateCouponInput,
+  ): Promise<CouponView> {
+    return request<CouponView>(`/courses/${courseId}/coupons`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateCourseCoupon(
+    courseId: string,
+    couponId: string,
+    input: UpdateCouponInput,
+  ): Promise<CouponView> {
+    return request<CouponView>(`/courses/${courseId}/coupons/${couponId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+
+  deleteCourseCoupon(courseId: string, couponId: string): Promise<MessageData> {
+    return request<MessageData>(`/courses/${courseId}/coupons/${couponId}`, {
+      method: 'DELETE',
+    });
+  },
+
+  validateCoupon(
+    courseId: string,
+    code: string,
+  ): Promise<CouponValidationView> {
+    return request<CouponValidationView>(`/courses/${courseId}/coupons/validate`, {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    });
+  },
+
+  // Admin coupons
+  listAdminCoupons(params: {
+    page?: number;
+    limit?: number;
+    courseId?: string;
+    search?: string;
+    active?: boolean;
+  } = {}): Promise<Page<CouponView>> {
+    const q = new URLSearchParams();
+    if (params.page) q.set('page', String(params.page));
+    if (params.limit) q.set('limit', String(params.limit));
+    if (params.courseId) q.set('courseId', params.courseId);
+    if (params.search) q.set('search', params.search);
+    if (params.active !== undefined) q.set('active', String(params.active));
+    const qs = q.toString();
+    return request<Page<CouponView>>(`/admin/coupons${qs ? `?${qs}` : ''}`);
+  },
+
+  createAdminCoupon(
+    courseId: string,
+    input: CreateCouponInput,
+  ): Promise<CouponView> {
+    return request<CouponView>('/admin/coupons', {
+      method: 'POST',
+      body: JSON.stringify({ ...input, courseId }),
+    });
+  },
+
+  updateAdminCoupon(
+    couponId: string,
+    input: UpdateCouponInput,
+  ): Promise<CouponView> {
+    return request<CouponView>(`/admin/coupons/${couponId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+
+  deleteAdminCoupon(couponId: string): Promise<MessageData> {
+    return request<MessageData>(`/admin/coupons/${couponId}`, {
+      method: 'DELETE',
     });
   },
 

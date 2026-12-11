@@ -9,7 +9,7 @@ import { AdminNav } from "@/components/admin-nav";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Pager } from "@/components/pager";
 import { btn, cardCls, chipCls, inputCls } from "@/lib/ui";
-import { formatPrice } from "@/lib/course";
+import { formatDuration, formatPrice } from "@/lib/course";
 
 export default function AdminCoursesPage() {
   const [courses, setCourses] = useState<CourseView[] | null>(null);
@@ -165,6 +165,7 @@ export default function AdminCoursesPage() {
                 </p>
                 <p className="mt-1 text-xs text-[var(--muted)]">
                   {course.owner.username} · {formatPrice(course.priceCents)} ·{" "}
+                  {formatDuration(course.durationSeconds) || "no video"} ·{" "}
                   {course.enrollmentCount} enrolled
                 </p>
               </div>
