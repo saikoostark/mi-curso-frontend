@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ApiError, api, idempotencyKey } from "@/lib/api";
 import { useSession } from "@/lib/auth/session";
@@ -15,18 +15,22 @@ import type {
 import { Dialog } from "@/components/dialog";
 import { CurriculumAccordion } from "@/components/curriculum-accordion";
 import { CourseEngagement } from "@/components/course-engagement";
+import { LessonWatch } from "@/components/lesson-watch";
+import { LessonComments } from "@/components/lesson-comments";
 import { btn, cardCls, inputCls } from "@/lib/ui";
 import { CourseBadge } from "@/components/course-badge";
 import { formatDuration, formatPrice, ownerName } from "@/lib/course";
 import { formatUsdCents, publishWalletBalance } from "@/lib/wallet";
 
-export default function CourseDetailPage({
+function CourseDetailClient({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
   const { status, user } = useSession();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const requestedLessonId = searchParams.get("lesson");
   const [course, setCourse] = useState<CourseView | null>(null);
   const [curriculum, setCurriculum] = useState<CurriculumView | null>(null);
   const [notFound, setNotFound] = useState(false);
@@ -105,6 +109,22 @@ export default function CourseDetailPage({
   const finalPriceCents = coupon?.finalPriceCents ?? course.priceCents;
 
   const courseId = course.id;
+  const queryFor = (lessonId: string) => {
+    const query = new URLSearchParams();
+    if (previewAs) {
+      query.set("viewAs", previewAs);
+    }
+    query.set("lesson", lessonId);
+    return `/courses/${courseId}?${query.toString()}`;
+  };
+  const backToCourse = previewAs
+    ? `/courses/${courseId}?viewAs=${previewAs}`
+    : `/courses/${courseId}`;
+  const lessons =
+    curriculum?.sections.flatMap((section) => section.lessons) ?? [];
+  const activeLesson = requestedLessonId
+    ? (lessons.find((lesson) => lesson.id === requestedLessonId) ?? null)
+    : null;
 
   const closeCheckout = () => {
     setCheckout(null);
@@ -194,6 +214,34 @@ export default function CourseDetailPage({
     ? (BigInt(wallet.balanceCents) - BigInt(finalPriceCents)).toString()
     : null;
 
+  // Learning happens on this page: `?lesson=` swaps the course description for
+  // the player, the playlist and that lesson's comments.
+  // A present URL is the authoritative access answer (the API withholds it for
+  // locked lessons), and it keeps anonymous preview lessons playable.
+  if (activeLesson && curriculum && activeLesson.videoUrl) {
+    return (
+      <div>
+        <LessonWatch
+          key={activeLesson.id}
+          lesson={activeLesson}
+          curriculum={curriculum}
+          course={course}
+          backHref={backToCourse}
+          canAccessContent={canWatch}
+          canKeepNotes={viewer?.enrollmentStatus === "active"}
+          hrefFor={(lesson) => queryFor(lesson.id)}
+        />
+        <LessonComments
+          courseId={courseId}
+          lessonId={activeLesson.id}
+          canComment={viewer?.enrollmentStatus === "active"}
+          currentUserId={user?.id ?? null}
+          canModerate={Boolean(viewer?.isOwner || user?.isSuperuser)}
+        />
+      </div>
+    );
+  }
+
   return (
     <div>
       <div className="grid gap-8 lg:grid-cols-[1.6fr_1fr]">
@@ -273,9 +321,12 @@ export default function CourseDetailPage({
           </h1>
           <p className="mt-3 text-sm text-[var(--muted)]">
             by{" "}
-            <span className="font-bold text-[var(--text)]">
+            <Link
+              href={`/users/${course.owner.username}`}
+              className="font-bold text-[var(--text)] hover:text-[var(--accent)]"
+            >
               {ownerName(course.owner)}
-            </span>{" "}
+            </Link>{" "}
             · {course.enrollmentCount} enrolled
             {duration ? ` · ${duration}` : ""}
             {curriculum ? ` · ${curriculum.totalLessons} lessons` : ""}
@@ -316,9 +367,12 @@ export default function CourseDetailPage({
               switch above to see the student view.
             </p>
           ) : viewer?.canAccessContent ? (
-            <Link href="/learning" className={btn("primary", "mt-5 w-full")}>
-              Start learning
-            </Link>
+            <p className="mt-5 rounded-xl border border-[var(--accent)]/30 bg-[var(--accent)]/5 px-4 py-3 text-sm text-[var(--muted)]">
+              <span className="font-bold text-[var(--accent)]">
+                You are enrolled.
+              </span>{" "}
+              Pick any lesson below to start watching.
+            </p>
           ) : viewer?.isPurchasable ? (
             <button
               type="button"
@@ -349,11 +403,7 @@ export default function CourseDetailPage({
             curriculum={curriculum}
             canAccessContent={canWatch}
             coverImageUrl={course.coverImageUrl}
-            hrefFor={(lesson) =>
-              `/courses/${courseId}/lessons/${lesson.id}${
-                previewAs ? `?viewAs=${previewAs}` : ""
-              }`
-            }
+            hrefFor={(lesson) => queryFor(lesson.id)}
           />
         </section>
       ) : null}
@@ -507,5 +557,17 @@ export default function CourseDetailPage({
         </div>
       </Dialog>
     </div>
+  );
+}
+
+export default function CourseDetailPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  return (
+    <Suspense fallback={<div className={`${cardCls} h-72 animate-pulse opacity-60`} />}>
+      <CourseDetailClient params={params} />
+    </Suspense>
   );
 }

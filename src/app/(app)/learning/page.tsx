@@ -7,8 +7,15 @@ import { ApiError, api } from "@/lib/api";
 import type { EnrollmentView } from "@/lib/types";
 import { Pager } from "@/components/pager";
 import { CourseCard } from "@/components/course-card";
-import { btn, cardCls, chipCls } from "@/lib/ui";
+import { CourseBadge } from "@/components/course-badge";
+import { btn, cardCls } from "@/lib/ui";
+import { formatDuration, formatPrice, ownerName } from "@/lib/course";
 
+/**
+ * My Learning mirrors the catalogue grid: the same responsive columns, card
+ * recipe and pager. Opening a card goes to the course page (the single place
+ * to learn and, when needed, enroll).
+ */
 export default function LearningPage() {
   const [rows, setRows] = useState<EnrollmentView[] | null>(null);
   const [page, setPage] = useState(1);
@@ -45,11 +52,18 @@ export default function LearningPage() {
         My Learning
       </h1>
       <p className="mt-1 text-sm text-[var(--muted)]">
-        Everything you own — keep watching where you left off.
+        Everything you own — open a course to keep watching.
       </p>
 
       {rows === null ? (
-        <div className={`${cardCls} mt-8 h-64 animate-pulse opacity-60`} />
+        <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {[0, 1, 2, 3].map((index) => (
+            <div
+              key={index}
+              className={`${cardCls} h-56 animate-pulse opacity-60`}
+            />
+          ))}
+        </div>
       ) : rows.length === 0 ? (
         <div className={`${cardCls} mt-8 px-8 py-16 text-center`}>
           <p className="font-[family-name:var(--font-display)] text-lg font-bold">
@@ -64,34 +78,50 @@ export default function LearningPage() {
           </Link>
         </div>
       ) : (
-        <ul className="mt-8 grid gap-4 sm:grid-cols-2">
-          {rows.map((enrollment) => (
-            <li key={enrollment.id}>
+        <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {rows.map((enrollment) => {
+            const course = enrollment.course;
+            return (
               <CourseCard
-                variant="shelf"
-                href={`/learning/${enrollment.course.id}`}
-                title={enrollment.course.title}
+                key={enrollment.id}
+                href={`/courses/${course.id}`}
+                title={course.title}
+                description={
+                  course.contentAvailable
+                    ? "Open the course page to pick a lesson."
+                    : "This course was removed; its content is no longer available."
+                }
+                coverImageUrl={course.coverImageUrl}
+                compact
                 badges={
                   <>
-                    <span className={chipCls}>{enrollment.course.status}</span>
+                    <CourseBadge>{course.status}</CourseBadge>
                     {enrollment.status === "revoked" ? (
-                      <span className={`${chipCls} text-red-500`}>revoked</span>
+                      <CourseBadge tone="admin">revoked</CourseBadge>
                     ) : null}
                   </>
                 }
-                meta={`Enrolled ${new Date(enrollment.enrolledAt).toLocaleDateString()}`}
-                actions={
-                  <Link
-                    href={`/learning/${enrollment.course.id}`}
-                    className={btn("primary", "px-4 py-1.5 text-xs")}
-                  >
-                    Open course →
-                  </Link>
+                price={formatPrice(course.priceCents)}
+                author={{
+                  name: ownerName(course.owner),
+                  avatarUrl: course.owner.avatarUrl,
+                }}
+                rating={{
+                  average: course.ratingAverage,
+                  count: course.ratingCount,
+                  commentCount: course.commentCount,
+                }}
+                meta={
+                  <>
+                    {formatDuration(course.durationSeconds) || "No video"}
+                    {" · "}
+                    {course.enrollmentCount} enrolled
+                  </>
                 }
               />
-            </li>
-          ))}
-        </ul>
+            );
+          })}
+        </div>
       )}
 
       <Pager page={page} totalPages={totalPages} onChange={setPage} />

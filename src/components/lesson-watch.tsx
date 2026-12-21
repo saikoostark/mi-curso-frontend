@@ -1,14 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type {
   CourseView,
   CurriculumView,
   LessonAttachmentView,
   LessonView,
 } from "@/lib/types";
-import { HlsPlayer, type HlsPlayerMode } from "@/components/hls-player";
+import {
+  HlsPlayer,
+  type HlsPlayerHandle,
+  type HlsPlayerMode,
+} from "@/components/hls-player";
+import { LessonNotes } from "@/components/lesson-notes";
 import {
   CurriculumAccordion,
   formatMinutes,
@@ -165,6 +170,7 @@ export function LessonWatch({
   course,
   backHref,
   canAccessContent,
+  canKeepNotes = false,
   hrefFor,
 }: {
   lesson: LessonView;
@@ -172,9 +178,25 @@ export function LessonWatch({
   course: CourseView;
   backHref: string;
   canAccessContent: boolean;
+  /** Only actively enrolled learners can keep private notes. */
+  canKeepNotes?: boolean;
   hrefFor: (lesson: LessonView) => string;
 }) {
   const [mode, setMode] = useState<HlsPlayerMode>(readSavedMode);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(lesson.durationSeconds ?? 0);
+  const playerRef = useRef<HlsPlayerHandle | null>(null);
+
+  const handleProgress = useCallback((time: number, total: number) => {
+    setCurrentTime(time);
+    setDuration(total);
+  }, []);
+  const handleReady = useCallback((handle: HlsPlayerHandle | null) => {
+    playerRef.current = handle;
+  }, []);
+  const seekTo = useCallback((seconds: number) => {
+    playerRef.current?.seekTo(seconds);
+  }, []);
 
   function chooseMode(next: HlsPlayerMode) {
     setMode(next);
@@ -210,6 +232,8 @@ export function LessonWatch({
             onToggleMode={() =>
               chooseMode(mode === "normal" ? "theater" : "normal")
             }
+            onProgress={handleProgress}
+            onReady={handleReady}
           />
 
           <div className={`${cardCls} p-5`}>
@@ -243,6 +267,18 @@ export function LessonWatch({
               </div>
             ) : null}
           </div>
+
+          {canKeepNotes ? (
+            <LessonNotes
+              key={lesson.id}
+              courseId={course.id}
+              lessonId={lesson.id}
+              lessonTitle={lesson.title}
+              currentTime={currentTime}
+              duration={duration}
+              seekTo={seekTo}
+            />
+          ) : null}
         </section>
 
         <aside

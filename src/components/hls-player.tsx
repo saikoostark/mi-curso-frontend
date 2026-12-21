@@ -30,6 +30,62 @@ export type HlsEngineFactory = () => HlsEngine;
 /** `currentLevel = AUTO_LEVEL` hands control back to the adaptive logic. */
 export const AUTO_LEVEL = -1;
 
+/** localStorage key holding the viewer's sound and resolution preferences. */
+export const PLAYER_PREFS_KEY = "micurso-player-prefs";
+
+/** Viewer preferences shared by every player instance on the site. */
+export interface PlayerPrefs {
+  /** Linear volume between 0 and 1. */
+  volume: number;
+  muted: boolean;
+  /** Preferred rendition height in pixels; null keeps adaptive auto. */
+  quality: number | null;
+}
+
+const DEFAULT_PREFS: PlayerPrefs = { volume: 1, muted: false, quality: null };
+
+/**
+ * Reads the persisted preferences, tolerating storage being unavailable
+ * (private mode, disabled cookies) or holding a stale/garbled value.
+ */
+export function readPlayerPrefs(): PlayerPrefs {
+  if (typeof window === "undefined") {
+    return DEFAULT_PREFS;
+  }
+  try {
+    const raw = window.localStorage.getItem(PLAYER_PREFS_KEY);
+    if (!raw) {
+      return DEFAULT_PREFS;
+    }
+    const parsed = JSON.parse(raw) as Partial<PlayerPrefs>;
+    const volume = Number(parsed.volume);
+    const quality = Number(parsed.quality);
+    return {
+      volume: Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1,
+      muted: parsed.muted === true,
+      quality:
+        parsed.quality !== null && Number.isFinite(quality) && quality > 0
+          ? quality
+          : null,
+    };
+  } catch {
+    return DEFAULT_PREFS;
+  }
+}
+
+/** Merges a preference patch into storage; failures are non-fatal. */
+export function writePlayerPrefs(patch: Partial<PlayerPrefs>): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    const next = { ...readPlayerPrefs(), ...patch };
+    window.localStorage.setItem(PLAYER_PREFS_KEY, JSON.stringify(next));
+  } catch {
+    /* storage full/blocked: playback still works, it just is not remembered */
+  }
+}
+
 /** Default engine: the real hls.js, worker enabled. */
 export function createHlsEngine(): HlsEngine {
   return new Hls({ enableWorker: true });
@@ -138,7 +194,23 @@ export function formatTime(seconds: number): string {
  */
 export type HlsPlayerMode = "normal" | "theater";
 
+/** Imperative hooks the page can use (note timestamps seek back here). */
+export interface HlsPlayerHandle {
+  seekTo(seconds: number): void;
+}
+
 const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2];
+
+/** Playback rate bounds and step for the continuous speed control. */
+export const RATE_MIN = 0.25;
+export const RATE_MAX = 4;
+export const RATE_STEP = 0.05;
+
+/** Snaps a playback rate into range and to the two decimals the UI shows. */
+export function clampRate(value: number): number {
+  const clamped = Math.min(RATE_MAX, Math.max(RATE_MIN, value));
+  return Math.round(clamped * 100) / 100;
+}
 
 const HIDE_DELAY_MS = 2800;
 
@@ -346,6 +418,128 @@ function ControlMenu({
   );
 }
 
+/**
+ * Playback-speed popover: preset snap points plus a continuous range that
+ * moves in 0.05 steps, with matching −/+ buttons beside the value.
+ */
+function SpeedControl({
+  rate,
+  onChange,
+  onOpenChange,
+}: {
+  rate: number;
+  onChange: (next: number) => void;
+  onOpenChange?: (open: boolean) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const onOpenChangeRef = useRef(onOpenChange);
+
+  useEffect(() => {
+    onOpenChangeRef.current = onOpenChange;
+  });
+
+  useEffect(() => {
+    onOpenChangeRef.current?.(open);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const onDocDown = (event: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={wrapRef} className="relative">
+      <button
+        type="button"
+        aria-label="Playback speed"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+        className={`${controlButton} w-auto px-2 text-xs font-bold`}
+      >
+        {rate}×
+      </button>
+      {open ? (
+        <div
+          role="dialog"
+          aria-label="Playback speed"
+          className="absolute right-0 bottom-full z-30 mb-2 w-64 rounded-xl border border-[var(--line)] bg-[var(--bg)] p-3 shadow-2xl shadow-black/40"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              aria-label="Slower"
+              onClick={() => onChange(clampRate(rate - RATE_STEP))}
+              className="grid size-7 place-items-center rounded-lg border border-[var(--line)] text-sm font-bold text-[var(--text)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
+            >
+              −
+            </button>
+            <span className="text-sm font-extrabold tabular-nums text-[var(--text)]">
+              {rate}×
+            </span>
+            <button
+              type="button"
+              aria-label="Faster"
+              onClick={() => onChange(clampRate(rate + RATE_STEP))}
+              className="grid size-7 place-items-center rounded-lg border border-[var(--line)] text-sm font-bold text-[var(--text)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
+            >
+              +
+            </button>
+          </div>
+          <input
+            type="range"
+            aria-label="Playback speed range"
+            min={RATE_MIN}
+            max={RATE_MAX}
+            step={RATE_STEP}
+            value={rate}
+            onChange={(event) => onChange(clampRate(Number(event.target.value)))}
+            className="mt-3 h-4 w-full cursor-pointer accent-[var(--accent)]"
+          />
+          <div className="mt-1 flex justify-between text-[10px] text-[var(--muted)]">
+            <span>{RATE_MIN}×</span>
+            <span>{RATE_MAX}×</span>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1">
+            {PLAYBACK_RATES.map((value) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => onChange(clampRate(value))}
+                className={`rounded-md px-2 py-1 text-[11px] font-bold transition ${
+                  rate === value
+                    ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                    : "bg-[var(--accent)]/10 text-[var(--text)] hover:bg-[var(--accent)]/20"
+                }`}
+              >
+                {value}×
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /* ----------------------------------------------------------------- player */
 
 /**
@@ -366,6 +560,8 @@ export function HlsPlayer({
   poster,
   mode = "normal",
   onToggleMode,
+  onProgress,
+  onReady,
   createEngine = createHlsEngine,
 }: {
   src: string;
@@ -376,6 +572,10 @@ export function HlsPlayer({
   mode?: HlsPlayerMode;
   /** When set, the control bar draws the normal/theater toggle. */
   onToggleMode?: () => void;
+  /** Reports playback position and duration as the video plays. */
+  onProgress?: (currentTime: number, duration: number) => void;
+  /** Receives a seek handle (and `null` on unmount); keep it stable. */
+  onReady?: (handle: HlsPlayerHandle | null) => void;
   createEngine?: HlsEngineFactory;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -392,6 +592,7 @@ export function HlsPlayer({
   const [buffered, setBuffered] = useState(0);
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
+  const prefsApplied = useRef(false);
   const [rate, setRate] = useState(1);
   const [fullscreen, setFullscreen] = useState(false);
   const [pipSupported, setPipSupported] = useState(false);
@@ -451,7 +652,18 @@ export function HlsPlayer({
     const engine = createEngine();
     engineRef.current = engine;
     engine.on?.(Hls.Events.MANIFEST_PARSED, () => {
-      setLevels(engine.levels ? [...engine.levels] : []);
+      const ladder = engine.levels ? [...engine.levels] : [];
+      setLevels(ladder);
+      // Re-apply the saved rendition (matched by height, not by index, so a
+      // changed ladder does not silently jump to another quality).
+      const wanted = readPlayerPrefs().quality;
+      const match = wanted
+        ? ladder.findIndex((level) => level.height === wanted)
+        : -1;
+      if (match >= 0) {
+        engine.currentLevel = match;
+        setSelectedLevel(match);
+      }
     });
     engine.attachMedia(video);
     engine.loadSource(src);
@@ -469,10 +681,16 @@ export function HlsPlayer({
       return;
     }
 
-    const syncTime = () => setCurrentTime(video.currentTime);
+    const syncTime = () => {
+      setCurrentTime(video.currentTime);
+      if (Number.isFinite(video.duration)) {
+        onProgress?.(video.currentTime, video.duration);
+      }
+    };
     const syncDuration = () => {
       if (Number.isFinite(video.duration)) {
         setDuration(video.duration);
+        onProgress?.(video.currentTime, video.duration);
       }
     };
     const syncVolume = () => {
@@ -511,6 +729,16 @@ export function HlsPlayer({
     video.addEventListener("seeked", syncProgress);
     video.addEventListener("ratechange", onRate);
 
+    // Restore the viewer's saved sound once per mount. Assigning the element
+    // (instead of setting state synchronously inside this effect) lets the
+    // existing `volumechange` listener update the slider.
+    if (!prefsApplied.current) {
+      prefsApplied.current = true;
+      const prefs = readPlayerPrefs();
+      video.volume = prefs.volume;
+      video.muted = prefs.muted;
+    }
+
     return () => {
       video.removeEventListener("play", onPlay);
       video.removeEventListener("pause", onPause);
@@ -524,7 +752,7 @@ export function HlsPlayer({
       video.removeEventListener("seeked", syncProgress);
       video.removeEventListener("ratechange", onRate);
     };
-  }, [scheduleHide]);
+  }, [scheduleHide, onProgress]);
 
   useEffect(() => {
     const onFullscreenChange = () => {
@@ -580,6 +808,12 @@ export function HlsPlayer({
     setCurrentTime(time);
   }, []);
 
+  // Hand the page a stable way to jump the video (note timestamps).
+  useEffect(() => {
+    onReady?.({ seekTo });
+    return () => onReady?.(null);
+  }, [onReady, seekTo]);
+
   const changeVolume = useCallback((next: number) => {
     const video = videoRef.current;
     if (!video) {
@@ -589,6 +823,7 @@ export function HlsPlayer({
     video.muted = next === 0;
     setVolume(next);
     setMuted(next === 0);
+    writePlayerPrefs({ volume: next, muted: next === 0 });
   }, []);
 
   const toggleMute = useCallback(() => {
@@ -602,6 +837,7 @@ export function HlsPlayer({
       setVolume(0.5);
     }
     setMuted(video.muted);
+    writePlayerPrefs({ muted: video.muted, volume: video.volume });
     wake();
   }, [wake]);
 
@@ -611,15 +847,18 @@ export function HlsPlayer({
     if (engine) {
       engine.currentLevel = level;
     }
-  }, []);
+    const height = level === AUTO_LEVEL ? null : (levels[level]?.height ?? null);
+    writePlayerPrefs({ quality: height });
+  }, [levels]);
 
   const chooseRate = useCallback((next: number) => {
     const video = videoRef.current;
     if (!video) {
       return;
     }
-    video.playbackRate = next;
-    setRate(next);
+    const bounded = clampRate(next);
+    video.playbackRate = bounded;
+    setRate(bounded);
   }, []);
 
   const toggleFullscreen = useCallback(async () => {
@@ -710,11 +949,6 @@ export function HlsPlayer({
   const activeVolume = muted ? 0 : volume;
   const playedPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
   const bufferedPercent = duration > 0 ? Math.min(100, (buffered / duration) * 100) : 0;
-
-  const rateOptions = PLAYBACK_RATES.map((value) => ({
-    value: String(value),
-    label: `${value}×`,
-  }));
 
   return (
     <div
@@ -849,16 +1083,25 @@ export function HlsPlayer({
             >
               {muted || volume === 0 ? <MutedIcon /> : <VolumeIcon />}
             </button>
-            <input
-              type="range"
-              aria-label="Volume"
-              min={0}
-              max={1}
-              step={0.05}
-              value={activeVolume}
-              onChange={(event) => changeVolume(Number(event.target.value))}
-              className="h-1 w-0 cursor-pointer appearance-none bg-transparent opacity-0 transition-all duration-200 group-focus-within/volume:w-16 group-focus-within/volume:opacity-100 group-hover/volume:w-16 group-hover/volume:opacity-100 [&::-moz-range-thumb]:size-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-white [&::-webkit-slider-runnable-track]:h-1 [&::-webkit-slider-runnable-track]:rounded-full [&::-webkit-slider-runnable-track]:bg-white/35 [&::-webkit-slider-thumb]:size-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white"
-            />
+            <div className="relative flex h-4 w-0 items-center overflow-hidden transition-all duration-200 group-focus-within/volume:w-20 group-hover/volume:w-20">
+              {/* Filled track: the accent gradient shows how loud the sound is. */}
+              <div className="pointer-events-none absolute inset-x-1 h-1 rounded-full bg-white/25">
+                <div
+                  className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-[var(--accent)] to-[var(--accent-2)]"
+                  style={{ width: `${activeVolume * 100}%` }}
+                />
+              </div>
+              <input
+                type="range"
+                aria-label="Volume"
+                min={0}
+                max={1}
+                step={0.05}
+                value={activeVolume}
+                onChange={(event) => changeVolume(Number(event.target.value))}
+                className="relative z-10 h-4 w-full cursor-pointer appearance-none bg-transparent px-1 [&::-moz-range-thumb]:size-3.5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-white [&::-moz-range-thumb]:bg-[var(--accent)] [&::-webkit-slider-runnable-track]:h-4 [&::-webkit-slider-runnable-track]:bg-transparent [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-white [&::-webkit-slider-thumb]:bg-[var(--accent)] [&::-webkit-slider-thumb]:shadow"
+              />
+            </div>
           </div>
 
           <span className="ml-1 text-xs font-semibold tabular-nums text-white/85">
@@ -867,15 +1110,13 @@ export function HlsPlayer({
           </span>
 
           <div className="ml-auto flex items-center gap-1">
-            <div className="hidden sm:block">
-              <ControlMenu
-                label="Playback speed"
-                value={`${rate}×`}
-                options={rateOptions}
-                onSelect={(value) => chooseRate(Number(value))}
-                onOpenChange={(open) => setOpenMenus((count) => Math.max(0, count + (open ? 1 : -1)))}
-              />
-            </div>
+            <SpeedControl
+              rate={rate}
+              onChange={chooseRate}
+              onOpenChange={(open) =>
+                setOpenMenus((count) => Math.max(0, count + (open ? 1 : -1)))
+              }
+            />
             {options.length > 1 && (
               <ControlMenu
                 label="Video quality"
