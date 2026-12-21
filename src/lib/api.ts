@@ -26,13 +26,16 @@ import type {
   EnrollmentView,
   GroupDetail,
   GroupView,
+  ImportNotesResult,
   LessonCommentView,
+  LessonNoteView,
   LessonView,
   MediaAssetView,
   MediaKind,
   MessageData,
   Page,
   PendingEmailChange,
+  ProfileView,
   PurchaseOutcome,
   PurchaseView,
   RatingSummaryView,
@@ -40,6 +43,8 @@ import type {
   SectionView,
   SessionData,
   SessionView,
+  StudioAnalyticsView,
+  StudioStudentView,
   UpdateCatalogInput,
   UpdateCouponInput,
   UpdateCourseInput,
@@ -120,13 +125,51 @@ function writeStoredToken(token: string | null): void {
 // Survives client-side navigation and page reloads; rehydrated on first load.
 let accessToken: string | null = readStoredToken();
 
+/**
+ * True once a refresh has definitively failed for this page lifetime.
+ *
+ * Without it, every request on a stale page would retry `/auth/refresh` and
+ * produce a burst of guaranteed-401 calls. The next successful token write
+ * (a fresh login) resets it.
+ */
+let sessionEnded = false;
+
 export function setAccessToken(token: string | null): void {
   accessToken = token;
+  if (token) sessionEnded = false;
   writeStoredToken(token);
 }
 
 export function getAccessToken(): string | null {
   return accessToken;
+}
+
+/** Called when the session is over (refresh rejected), so the UI can react. */
+type SessionExpiredListener = () => void;
+
+const sessionExpiredListeners = new Set<SessionExpiredListener>();
+
+/**
+ * Subscribes to definitive session expiry.
+ *
+ * @param listener - Invoked once per expiry, never for transient failures.
+ * @returns Unsubscribe function.
+ */
+export function onSessionExpired(listener: SessionExpiredListener): () => void {
+  sessionExpiredListeners.add(listener);
+  return () => {
+    sessionExpiredListeners.delete(listener);
+  };
+}
+
+function notifySessionExpired(): void {
+  for (const listener of [...sessionExpiredListeners]) {
+    try {
+      listener();
+    } catch {
+      // A broken listener must not break the auth flow.
+    }
+  }
 }
 
 function decodeJwtPayload(token: string): Record<string, unknown> | null {
@@ -211,13 +254,17 @@ async function parseBody<T>(res: Response): Promise<Envelope<T>> {
   }
 }
 
-async function doFetch<T>(path: string, init?: RequestInit): Promise<T> {
+async function doFetch<T>(
+  path: string,
+  init: RequestInit | undefined,
+  token: string | null,
+): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body != null && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  if (accessToken) {
-    headers.set('Authorization', `Bearer ${accessToken}`);
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
   }
 
   let res: Response;
@@ -249,38 +296,100 @@ async function doFetch<T>(path: string, init?: RequestInit): Promise<T> {
 
 /**
  * Performs an authenticated API call, transparently refreshing the access
- * token once when the server rejects it as expired.
+ * token once when the server rejects it.
+ *
+ * Refresh is single-flight, so a screen firing many parallel requests at an
+ * expired token produces exactly one `/auth/refresh` rotation. Requests that
+ * were already in flight when another one rotated the token replay with the
+ * new token instead of rotating again.
  */
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const tokenUsed = accessToken;
+
   try {
-    return await doFetch<T>(path, init);
+    return await doFetch<T>(path, init, tokenUsed);
   } catch (err) {
-    const canRefresh =
-      accessToken !== null &&
-      !NO_REFRESH_PATHS.has(path) &&
+    const expiredAccessToken =
       err instanceof ApiError &&
-      err.status === 401;
-    if (!canRefresh) throw err;
+      err.status === 401 &&
+      !NO_REFRESH_PATHS.has(path) &&
+      !sessionEnded;
+    if (!expiredAccessToken) throw err;
+
+    // Someone else (another request or tab) already rotated while this call was
+    // in flight: replay with the current token instead of rotating again.
+    if (accessToken !== null && accessToken !== tokenUsed) {
+      return await doFetch<T>(path, init, accessToken);
+    }
 
     try {
       await refreshSession();
-      return await doFetch<T>(path, init);
-    } catch {
-      setAccessToken(null);
-      throw err;
+    } catch (refreshErr) {
+      if (refreshErr instanceof ApiError && refreshErr.status === 401) {
+        // The refresh token itself was rejected: the session is over.
+        sessionEnded = true;
+        setAccessToken(null);
+        notifySessionExpired();
+        throw err;
+      }
+
+      // Network or server failure: the cookie may still be valid. Keep the
+      // token and surface the transient error instead of logging the user out.
+      throw refreshErr;
     }
+
+    return await doFetch<T>(path, init, accessToken);
   }
 }
 
 /**
+ * One shared refresh at a time: every concurrent 401 awaits the same rotation.
+ * Retries once when a concurrent rotation (usually another tab) invalidated the
+ * presented cookie mid-flight.
+ */
+let refreshInFlight: Promise<SessionData> | null = null;
+
+/** Delay before the one retry allowed after a cross-tab rotation race. */
+const REFRESH_RACE_RETRY_MS = 200;
+
+/**
  * Exchanges the httpOnly refresh cookie for a fresh access token and user.
  * Called on app bootstrap and when an authenticated request 401s.
+ *
+ * Single-flight: concurrent callers share one rotation, so `POST /auth/refresh`
+ * is hit once even when a dozen requests fail together.
  */
-export async function refreshSession(): Promise<SessionData> {
-  const res = await fetch(`${API_URL}/auth/refresh`, {
-    method: 'POST',
-    credentials: 'include',
+export function refreshSession(): Promise<SessionData> {
+  refreshInFlight ??= performRefresh().finally(() => {
+    refreshInFlight = null;
   });
+  return refreshInFlight;
+}
+
+async function performRefresh(): Promise<SessionData> {
+  try {
+    return await refreshOnce();
+  } catch (err) {
+    // A concurrent rotation (typically another tab sharing the cookie jar)
+    // rejected ours; the winning response has already installed the new
+    // cookie, so a single delayed retry succeeds.
+    if (!(err instanceof ApiError) || err.code !== 'refresh_race') throw err;
+    await sleep(REFRESH_RACE_RETRY_MS);
+    return await refreshOnce();
+  }
+}
+
+async function refreshOnce(): Promise<SessionData> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+    });
+  } catch {
+    throw new ApiError(0, 'network_error', 'Could not reach the server.');
+  }
+
   const body = await parseBody<SessionData>(res);
 
   if (!res.ok || body.success === false || !body.data) {
@@ -296,6 +405,10 @@ export async function refreshSession(): Promise<SessionData> {
 
   setAccessToken(body.data.accessToken);
   return body.data;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export const api = {
@@ -394,6 +507,7 @@ export const api = {
       if (value !== undefined) q.set(key, String(value));
     }
     if (params.catalogId) q.set('catalogId', params.catalogId);
+    if (params.ownerId) q.set('ownerId', params.ownerId);
     if (params.catalogIds?.length) {
       q.set('catalogIds', params.catalogIds.join(','));
     }
@@ -490,6 +604,76 @@ export const api = {
       `/courses/${courseId}/lessons/${lessonId}/comments/${commentId}`,
       { method: 'DELETE' },
     );
+  },
+
+  listNotes(
+    courseId: string,
+    lessonId: string,
+  ): Promise<LessonNoteView[]> {
+    return request<LessonNoteView[]>(
+      `/courses/${courseId}/lessons/${lessonId}/notes`,
+    );
+  },
+
+  createNote(
+    courseId: string,
+    lessonId: string,
+    body: string,
+    timeSeconds: number,
+  ): Promise<LessonNoteView> {
+    return request<LessonNoteView>(
+      `/courses/${courseId}/lessons/${lessonId}/notes`,
+      { method: 'POST', body: JSON.stringify({ body, timeSeconds }) },
+    );
+  },
+
+  updateNote(
+    courseId: string,
+    lessonId: string,
+    noteId: string,
+    patch: { body?: string; timeSeconds?: number },
+  ): Promise<LessonNoteView> {
+    return request<LessonNoteView>(
+      `/courses/${courseId}/lessons/${lessonId}/notes/${noteId}`,
+      { method: 'PATCH', body: JSON.stringify(patch) },
+    );
+  },
+
+  deleteNote(
+    courseId: string,
+    lessonId: string,
+    noteId: string,
+  ): Promise<MessageData> {
+    return request<MessageData>(
+      `/courses/${courseId}/lessons/${lessonId}/notes/${noteId}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  importNotes(
+    courseId: string,
+    lessonId: string,
+    notes: Array<{ body: string; timeSeconds: number }>,
+  ): Promise<ImportNotesResult> {
+    return request<ImportNotesResult>(
+      `/courses/${courseId}/lessons/${lessonId}/notes/import`,
+      { method: 'POST', body: JSON.stringify({ notes }) },
+    );
+  },
+
+  getProfile(username: string): Promise<ProfileView> {
+    return request<ProfileView>(`/profiles/${encodeURIComponent(username)}`);
+  },
+
+  listProfiles(
+    params: { search?: string; page?: number; limit?: number } = {},
+  ): Promise<Page<ProfileView>> {
+    const q = new URLSearchParams();
+    if (params.search) q.set('search', params.search);
+    if (params.page) q.set('page', String(params.page));
+    if (params.limit) q.set('limit', String(params.limit));
+    const qs = q.toString();
+    return request<Page<ProfileView>>(`/profiles${qs ? `?${qs}` : ''}`);
   },
 
   forgotPassword(identifier: string): Promise<MessageData> {
@@ -859,6 +1043,64 @@ export const api = {
     if (params.limit) q.set('limit', String(params.limit));
     const qs = q.toString();
     return request<Page<PurchaseView>>(`/purchases/mine${qs ? `?${qs}` : ''}`);
+  },
+
+  /** Refunds one of the caller's own purchases (the server enforces the window). */
+  refundMyPurchase(
+    purchaseId: string,
+    idempotencyKey: string,
+    reason?: string,
+  ): Promise<PurchaseOutcome> {
+    return request<PurchaseOutcome>(`/purchases/${purchaseId}/refund`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(reason ? { reason } : {}),
+    });
+  },
+
+  // Studio reporting.
+  studioAnalytics(
+    courseId: string,
+    params: {
+      days?: number;
+      interval?: 'day' | 'week' | 'month';
+      from?: string;
+      to?: string;
+    } = {},
+  ): Promise<StudioAnalyticsView> {
+    const q = new URLSearchParams();
+    if (params.days) q.set('days', String(params.days));
+    if (params.interval) q.set('interval', params.interval);
+    if (params.from) q.set('from', params.from);
+    if (params.to) q.set('to', params.to);
+    const qs = q.toString();
+    return request<StudioAnalyticsView>(
+      `/studio/courses/${courseId}/analytics${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  studioStudents(
+    courseId: string,
+    params: {
+      page?: number;
+      limit?: number;
+      search?: string;
+      status?: string;
+      from?: string;
+      to?: string;
+    } = {},
+  ): Promise<Page<StudioStudentView>> {
+    const q = new URLSearchParams();
+    if (params.page) q.set('page', String(params.page));
+    if (params.limit) q.set('limit', String(params.limit));
+    if (params.search) q.set('search', params.search);
+    if (params.status) q.set('status', params.status);
+    if (params.from) q.set('from', params.from);
+    if (params.to) q.set('to', params.to);
+    const qs = q.toString();
+    return request<Page<StudioStudentView>>(
+      `/studio/courses/${courseId}/students${qs ? `?${qs}` : ''}`,
+    );
   },
 
   // Wallet.

@@ -5,13 +5,24 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
-import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
 import { apiFieldErrors } from "@/lib/form-errors";
 import { useSession } from "@/lib/auth/session";
 import { loginSchema, type LoginValues } from "@/lib/auth/schemas";
 import { FormAlert, FormField, PasswordField } from "@/components/form-field";
 import { btn, cardCls, inputCls } from "@/lib/ui";
+
+/**
+ * Where to land after signing in: the `next` the visitor was redirected from,
+ * but only when it is a local path (never an absolute URL, so this cannot be
+ * used as an open redirect).
+ */
+function nextPath(): string {
+  if (typeof window === "undefined") return "/";
+  const raw = new URLSearchParams(window.location.search).get("next");
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return "/";
+  return raw;
+}
 
 export default function LoginPage() {
   const { login } = useSession();
@@ -32,18 +43,17 @@ export default function LoginPage() {
     setFormError(null);
     try {
       await login(values.identifier.trim(), values.password);
-      router.replace("/");
+      router.replace(nextPath());
     } catch (err) {
       const fields = apiFieldErrors(err, { email: "identifier" });
-      const messages = Object.values(fields);
-      for (const [field, message] of Object.entries(fields)) {
-        if (field === "identifier" || field === "password") {
-          setError(field, { message });
+      let inline = false;
+      for (const field of ["identifier", "password"] as const) {
+        if (fields[field]) {
+          setError(field, { message: fields[field] });
+          inline = true;
         }
       }
-      if (messages.length > 0) {
-        toast.error(messages.join(" · "));
-      } else {
+      if (!inline) {
         setFormError(
           err instanceof ApiError
             ? err.message

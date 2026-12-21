@@ -13,6 +13,7 @@ import {
   api,
   getAccessToken,
   isAccessTokenFresh,
+  onSessionExpired,
   refreshSession,
   setAccessToken,
 } from '../api';
@@ -66,6 +67,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         setStatus('unauthenticated');
       }
     })();
+  }, []);
+
+  // A refresh rejected by the server ends the session for this page lifetime:
+  // drop the user so protected layouts send the visitor to the login page
+  // instead of leaving them on a shell where every action 401s.
+  useEffect(() => {
+    return onSessionExpired(() => {
+      setUser(null);
+      setStatus('unauthenticated');
+    });
   }, []);
 
   const login = useCallback(async (identifier: string, password: string) => {

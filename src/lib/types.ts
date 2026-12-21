@@ -166,7 +166,12 @@ export interface WalletView {
 
 export interface WalletTransactionView {
   id: string;
-  kind: 'wallet_credit' | 'course_purchase' | 'course_refund';
+  kind:
+    | 'wallet_credit'
+    | 'course_purchase'
+    | 'course_refund'
+    | 'course_sale'
+    | 'course_creator_clawback';
   /** Signed wallet-side amount in USD cents (decimal string). */
   amountCents: string;
   currency: string;
@@ -181,6 +186,21 @@ export interface EnrolledCourseView {
   ownerId: string;
   status: CourseStatus;
   visibility: CourseVisibility;
+  coverImageUrl: string | null;
+  durationSeconds: number;
+  enrollmentCount: number;
+  priceCents: number;
+  ratingAverage: number | null;
+  ratingCount: number;
+  commentCount: number;
+  /** Public author summary, shown on the learning card. */
+  owner: {
+    username: string;
+    firstName: string | null;
+    lastName: string | null;
+    bio: string | null;
+    avatarUrl: string | null;
+  };
   /** False once the course is soft-deleted: history survives, content does not. */
   contentAvailable: boolean;
 }
@@ -248,6 +268,73 @@ export interface PurchaseOutcome {
   purchase: PurchaseView;
   wallet: WalletView;
   replayed: boolean;
+}
+
+/** One purchaser in a creator's course roster. */
+export interface StudioStudentView {
+  purchaseId: string;
+  buyerId: string;
+  username: string;
+  email: string;
+  firstName: string | null;
+  lastName: string | null;
+  avatarUrl: string | null;
+  amountCents: string;
+  discountCents: string;
+  couponCode: string | null;
+  status: PurchaseStatus;
+  purchasedAt: string;
+  refundedAt: string | null;
+  enrollmentStatus: string | null;
+}
+
+/** One bucket of a creator's revenue chart. */
+export interface StudioRevenuePoint {
+  date: string;
+  revenueCents: string;
+  refundCents: string;
+  sales: number;
+  refunds: number;
+}
+
+/** Coupon performance inside the selected analytics range. */
+export interface StudioCouponStat {
+  id: string;
+  code: string;
+  title: string;
+  type: CouponType;
+  value: number;
+  active: boolean;
+  totalRedemptions: number;
+  uses: number;
+  discountCents: string;
+  revenueCents: string;
+}
+
+/** Creator analytics payload for one course. */
+export interface StudioAnalyticsView {
+  course: {
+    id: string;
+    title: string;
+    priceCents: number;
+    status: string;
+    enrollmentCount: number;
+  };
+  range: { from: string; to: string; interval: "day" | "week" | "month" };
+  summary: {
+    grossCents: string;
+    refundedCents: string;
+    netCents: string;
+    couponDiscountCents: string;
+    sales: number;
+    refunds: number;
+    netSales: number;
+    activeStudents: number;
+    averageOrderCents: string;
+    conversionRate: number | null;
+  };
+  series: StudioRevenuePoint[];
+  coupons: StudioCouponStat[];
 }
 
 export interface CatalogTreeNode {
@@ -351,6 +438,35 @@ export interface RatingSummaryView {
   ratingCount: number;
   distribution: Record<string, number>;
   mine: MyRatingView | null;
+}
+
+// Private lesson notes
+export interface LessonNoteView {
+  id: string;
+  lessonId: string;
+  /** Video position in whole seconds. */
+  timeSeconds: number;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ImportNotesResult {
+  imported: number;
+  skipped: number;
+  notes: LessonNoteView[];
+}
+
+// Public creator profiles
+export interface ProfileView {
+  id: string;
+  username: string;
+  firstName: string | null;
+  lastName: string | null;
+  bio: string | null;
+  avatarUrl: string | null;
+  createdAt: string;
+  publishedCourseCount: number;
 }
 
 // Sessions & email change
@@ -584,6 +700,8 @@ export interface CourseFilters {
   page?: number;
   limit?: number;
   catalogId?: string;
+  /** Only one author's published public courses. */
+  ownerId?: string;
   catalogIds?: string[];
   search?: string;
   minPriceCents?: number;

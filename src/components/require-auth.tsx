@@ -9,9 +9,11 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
   const router = useRouter();
 
   useEffect(() => {
-    if (status === "unauthenticated") {
-      router.replace("/login");
-    }
+    if (status !== "unauthenticated") return;
+    // Remember where the visitor was so login can bring them back.
+    const current = `${window.location.pathname}${window.location.search}`;
+    const next = current.startsWith("/login") ? null : current;
+    router.replace(next ? `/login?next=${encodeURIComponent(next)}` : "/login");
   }, [status, router]);
 
   if (status === "loading") {

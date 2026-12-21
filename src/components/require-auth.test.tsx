@@ -64,6 +64,6 @@ describe('RequireAuth', () => {
     );
 
     expect(screen.queryByText('Private dashboard')).not.toBeInTheDocument();
-    expect(replace).toHaveBeenCalledWith('/login');
+    expect(replace).toHaveBeenCalledWith('/login?next=%2F');
   });
 });

@@ -4,6 +4,7 @@ import {
   api,
   getAccessToken,
   isAccessTokenFresh,
+  onSessionExpired,
   request,
   setAccessToken,
 } from './api';
@@ -19,6 +20,8 @@ function json(status: number, body?: unknown): Response {
 const fetchMock = vi.fn();
 
 beforeEach(() => {
+  // A truthy write resets the module's "session ended" latch as well.
+  setAccessToken('test-session');
   setAccessToken(null);
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
@@ -212,5 +215,101 @@ describe('request token refresh', () => {
     });
 
     expect(getAccessToken()).toBeNull();
+  });
+
+  it('collapses many concurrent 401s into a single refresh call', async () => {
+    setAccessToken('expired');
+    let refreshCalls = 0;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith('/auth/refresh')) {
+        refreshCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return json(200, {
+          success: true,
+          data: { accessToken: 'fresh', user: { id: 'u1' } },
+        });
+      }
+      const auth = new Headers(init?.headers).get('authorization');
+      return auth === 'Bearer fresh'
+        ? json(200, { success: true, data: { ok: true } })
+        : json(401, { success: false, error: { code: 'expired', message: 'expired' } });
+    });
+
+    await expect(
+      Promise.all([
+        request('/wallet'),
+        request('/courses/mine'),
+        request('/enrollments/mine'),
+        request('/notifications'),
+      ]),
+    ).resolves.toHaveLength(4);
+
+    expect(refreshCalls).toBe(1);
+    expect(getAccessToken()).toBe('fresh');
+  });
+
+  it('keeps the token when refresh fails on the network', async () => {
+    setAccessToken('expired');
+    fetchMock
+      .mockResolvedValueOnce(
+        json(401, { success: false, error: { code: 'expired', message: 'expired' } }),
+      )
+      .mockRejectedValueOnce(new TypeError('connection refused'));
+
+    await expect(request('/wallet')).rejects.toMatchObject({
+      status: 0,
+      code: 'network_error',
+    });
+
+    expect(getAccessToken()).toBe('expired');
+  });
+
+  it('notifies session expiry only when the refresh is rejected', async () => {
+    setAccessToken('expired');
+    const listener = vi.fn();
+    const unsubscribe = onSessionExpired(listener);
+
+    fetchMock
+      .mockResolvedValueOnce(
+        json(401, { success: false, error: { code: 'expired', message: 'expired' } }),
+      )
+      .mockResolvedValueOnce(
+        json(401, {
+          success: false,
+          error: { code: 'invalid_refresh_token', message: 'no session' },
+        }),
+      );
+
+    await expect(request('/wallet')).rejects.toMatchObject({ status: 401 });
+
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(getAccessToken()).toBeNull();
+    unsubscribe();
+  });
+
+  it('retries once when a concurrent tab answers refresh_race', async () => {
+    setAccessToken('expired');
+    fetchMock
+      .mockResolvedValueOnce(
+        json(401, { success: false, error: { code: 'expired', message: 'expired' } }),
+      )
+      .mockResolvedValueOnce(
+        json(401, {
+          success: false,
+          error: { code: 'refresh_race', message: 'rotated concurrently' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        json(200, {
+          success: true,
+          data: { accessToken: 'fresh', user: { id: 'u1' } },
+        }),
+      )
+      .mockResolvedValueOnce(json(200, { success: true, data: { ok: true } }));
+
+    await expect(request('/wallet')).resolves.toEqual({ ok: true });
+
+    expect(String(fetchMock.mock.calls[1][0])).toContain('/auth/refresh');
+    expect(String(fetchMock.mock.calls[2][0])).toContain('/auth/refresh');
   });
 });
