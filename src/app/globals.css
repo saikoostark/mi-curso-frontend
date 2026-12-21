@@ -184,6 +184,58 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/*
+ * Themed scrollbars.
+ *
+ * Native scrollbars ignore the palette, so a dark theme showed a bright white
+ * gutter and a light theme a heavy grey one. Both engines are styled from the
+ * theme tokens: the thumb is an accent-tinted pill on the band background and
+ * turns fully accent-colored while hovered or dragged.
+ */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--accent) 55%, var(--muted)) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--accent) 50%, var(--muted));
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--accent);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--accent-2);
+}
+
+/* Panels that scroll inside a card use the same tokens at a thinner width. */
+.scrollbar-slim {
+  scrollbar-width: thin;
+}
+
+.scrollbar-slim::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.scrollbar-slim::-webkit-scrollbar-thumb {
+  border-width: 2px;
+}
+
 ::selection {
   background: var(--accent);
   color: var(--on-accent);
