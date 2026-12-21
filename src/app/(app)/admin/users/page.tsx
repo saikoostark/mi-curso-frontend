@@ -200,7 +200,7 @@ export default function AdminUsersPage() {
   async function create(event: React.FormEvent) {
     event.preventDefault();
     if (createForm.password !== createForm.passwordConfirm) {
-      toast.error("Passwords do not match.");
+      setErrors({ passwordConfirm: "Passwords do not match." });
       return;
     }
     setBusy(true);
@@ -466,7 +466,7 @@ export default function AdminUsersPage() {
         title="Create user"
         onClose={() => setCreateOpen(false)}
       >
-        <form onSubmit={create} className="space-y-4">
+        <form onSubmit={create} noValidate className="space-y-4">
           <Field label="Email" error={errors.email}>
             <input
               className={inputCls}

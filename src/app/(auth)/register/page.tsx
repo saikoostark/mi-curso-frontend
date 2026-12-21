@@ -57,16 +57,15 @@ export default function RegisterPage() {
       }
     } catch (err) {
       const fields = apiFieldErrors(err);
-      const messages = Object.values(fields);
       const names = ["email", "username", "password", "passwordConfirm"] as const;
+      let inline = false;
       for (const field of names) {
         if (fields[field]) {
           setError(field, { message: fields[field] });
+          inline = true;
         }
       }
-      if (messages.length > 0) {
-        toast.error(messages.join(" · "));
-      } else {
+      if (!inline) {
         setFormError(
           err instanceof ApiError ? err.message : "Registration failed.",
         );

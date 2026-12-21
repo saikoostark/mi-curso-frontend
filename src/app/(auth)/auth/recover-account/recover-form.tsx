@@ -16,6 +16,11 @@ export function RecoverAccountForm({ token }: { token: string | null }) {
 
   async function requestRecovery(event: React.FormEvent) {
     event.preventDefault();
+    if (!email.trim()) {
+      setErrors({ email: "Enter the email of the deleted account." });
+      return;
+    }
+    setErrors({});
     setBusy(true);
     try {
       await api.recoverAccount(email);
@@ -75,7 +80,7 @@ export function RecoverAccountForm({ token }: { token: string | null }) {
           once.
         </p>
       ) : (
-        <form onSubmit={requestRecovery} className="mt-6 space-y-4">
+        <form onSubmit={requestRecovery} noValidate className="mt-6 space-y-4">
           <p className="text-sm leading-relaxed text-[var(--muted)]">
             Deleted your account? You can bring it back yourself — enter the
             email it was registered with.

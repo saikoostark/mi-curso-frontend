@@ -207,7 +207,7 @@ export default function AdminGroupsPage() {
         title="Create group"
         onClose={() => setCreateOpen(false)}
       >
-        <form onSubmit={create} className="space-y-4">
+        <form onSubmit={create} noValidate className="space-y-4">
           <Field label="Name" error={errors.name}>
             <input
               className={inputCls}

@@ -87,6 +87,7 @@ export function CourseFields({
               slug: value.slug || slugify(title),
             });
           }}
+          aria-invalid={errors?.title ? true : undefined}
           required
         />
       </Field>
@@ -105,6 +106,7 @@ export function CourseFields({
           className={`${inputCls} min-h-28`}
           value={value.description}
           onChange={(e) => set("description")(e.target.value)}
+          aria-invalid={errors?.description ? true : undefined}
         />
       </Field>
       <Field label="Cover image" error={errors?.coverImageUrl}>
@@ -129,6 +131,9 @@ export function CourseFields({
             value={value.priceDollars}
             onChange={(e) => set("priceDollars")(e.target.value)}
             placeholder="49.00"
+            aria-invalid={
+              errors?.priceDollars || errors?.priceCents ? true : undefined
+            }
           />
         </Field>
         <Field label="Visibility" error={errors?.visibility}>

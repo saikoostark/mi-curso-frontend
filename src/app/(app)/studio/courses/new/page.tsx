@@ -30,7 +30,9 @@ export default function NewCoursePage() {
     event.preventDefault();
     const priceCents = coursePriceCents(value);
     if (priceCents === null) {
-      toast.error("Price must look like 0, 19 or 49.00.");
+      setErrors({
+        priceDollars: "Price must look like 0, 19 or 49.00.",
+      });
       return;
     }
     setBusy(true);
@@ -62,7 +64,7 @@ export default function NewCoursePage() {
       <h1 className="font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-tight">
         New course
       </h1>
-      <form onSubmit={submit} className={`${cardCls} mt-8 p-8`}>
+      <form onSubmit={submit} noValidate className={`${cardCls} mt-8 p-8`}>
         <CourseFields value={value} onChange={update} errors={errors} />
         <div className="mt-6 flex gap-3">
           <button className={btn("primary")} disabled={busy}>

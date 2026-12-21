@@ -308,7 +308,9 @@ function FundDialog({
     }
     const amountCents = dollarsToCentsString(amount);
     if (!amountCents) {
-      toast.error("Amount must be a positive dollar value like 25 or 10.50.");
+      setErrors({
+        amount: "Amount must be a positive dollar value like 25 or 10.50.",
+      });
       return;
     }
     setBusy(true);
@@ -337,7 +339,7 @@ function FundDialog({
   return (
     <Dialog open={open} title="Fund a user" onClose={close}>
       {target ? (
-        <form onSubmit={credit} className="space-y-4">
+        <form onSubmit={credit} noValidate className="space-y-4">
           <p className="text-sm">
             Crediting{" "}
             <span className="font-bold">
@@ -353,6 +355,7 @@ function FundDialog({
                 setErrors((prev) => ({ ...prev, amount: "" }));
               }}
               placeholder="25.00"
+              aria-invalid={errors.amount ? true : undefined}
               required
             />
           </Field>
@@ -364,6 +367,7 @@ function FundDialog({
                 setReason(e.target.value);
                 setErrors((prev) => ({ ...prev, reason: "" }));
               }}
+              aria-invalid={errors.reason ? true : undefined}
               required
             />
           </Field>

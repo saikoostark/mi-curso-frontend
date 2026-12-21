@@ -27,9 +27,9 @@ export function apiFieldErrors(
 }
 
 /**
- * Reports a failed submit the way every form does: the toast carries the
- * backend's own wording, and the returned map is painted under the matching
- * inputs.
+ * Reports a failed submit the way every form does: field errors are returned
+ * so the caller can paint them under the matching inputs (never as a toast),
+ * and a form-wide failure without a field is surfaced as a toast.
  */
 export function reportApiError(
   error: unknown,
@@ -37,10 +37,9 @@ export function reportApiError(
   aliases: Record<string, string> = {},
 ): FieldErrors {
   const fields = apiFieldErrors(error, aliases);
-  const messages = Object.values(fields);
-  if (messages.length > 0) {
-    toast.error(messages.join(" · "));
-  } else {
+  if (fields.form) {
+    toast.error(fields.form);
+  } else if (Object.keys(fields).length === 0) {
     toast.error(error instanceof ApiError ? error.message : fallback);
   }
   return fields;

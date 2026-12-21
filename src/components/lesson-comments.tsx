@@ -28,6 +28,7 @@ export function LessonComments({
   const [comments, setComments] = useState<LessonCommentView[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [postError, setPostError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -56,12 +57,15 @@ export function LessonComments({
 
   async function submitComment(body: string) {
     setSubmitting(true);
+    setPostError(null);
     try {
       const created = await api.createLessonComment(courseId, lessonId, body);
       setComments((current) => [created, ...current]);
       toast.success("Comment posted.");
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Could not post.");
+      setPostError(
+        err instanceof ApiError ? err.message : "Could not post the comment.",
+      );
     } finally {
       setSubmitting(false);
     }
@@ -88,6 +92,7 @@ export function LessonComments({
       canModerate={canModerate}
       placeholder="Ask a question or share a note about this lesson…"
       submitting={submitting}
+      error={postError ?? undefined}
       onSubmit={submitComment}
       onDelete={deleteComment}
     />

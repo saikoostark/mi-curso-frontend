@@ -11,7 +11,8 @@ import type {
 } from "@/lib/types";
 import { Dialog } from "@/components/dialog";
 import { Pager } from "@/components/pager";
-import { btn, cardCls, chipCls, inputCls } from "@/lib/ui";
+import { btn, cardCls, chipCls, inputCls, Field } from "@/lib/ui";
+import { reportApiError, type FieldErrors } from "@/lib/form-errors";
 import { dollarsToCents, formatPrice, ownerName } from "@/lib/course";
 
 interface CouponFormValue {
@@ -63,6 +64,7 @@ export default function AdminCouponsPage() {
   const [editing, setEditing] = useState<CouponView | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState<FieldErrors>({});
   const [deleteTarget, setDeleteTarget] = useState<CouponView | null>(null);
 
   useEffect(() => {
@@ -141,10 +143,12 @@ export default function AdminCouponsPage() {
   function startCreate() {
     setEditing(null);
     setForm({ ...EMPTY_FORM, courseId });
+    setErrors({});
     setOpen(true);
   }
 
   function startEdit(coupon: CouponView) {
+    setErrors({});
     setEditing(coupon);
     setForm({
       courseId: coupon.courseId,
@@ -167,26 +171,33 @@ export default function AdminCouponsPage() {
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
-    if (!form.code.trim() || !form.title.trim()) {
-      toast.error("A code and a title are required.");
-      return;
-    }
+    const nextErrors: FieldErrors = {};
     if (!editing && !form.courseId) {
-      toast.error("Choose the course this coupon applies to.");
-      return;
+      nextErrors.courseId = "Choose the course this coupon applies to.";
+    }
+    if (!form.code.trim()) {
+      nextErrors.code = "Enter a coupon code.";
+    }
+    if (!form.title.trim()) {
+      nextErrors.title = "Enter a coupon title.";
     }
     const numericValue =
       form.type === "percent"
         ? Number(form.value)
         : dollarsToCents(form.value || "0");
     if (!Number.isFinite(numericValue) || numericValue < 1) {
-      toast.error("Enter a valid discount value.");
+      nextErrors.value =
+        form.type === "percent"
+          ? "Enter a percent between 1 and 100."
+          : "Enter an amount greater than zero.";
+    } else if (form.type === "percent" && numericValue > 100) {
+      nextErrors.value = "A percent discount cannot exceed 100.";
+    }
+    if (Object.keys(nextErrors).length > 0) {
+      setErrors(nextErrors);
       return;
     }
-    if (form.type === "percent" && numericValue > 100) {
-      toast.error("A percent discount cannot exceed 100.");
-      return;
-    }
+    setErrors({});
 
     const input: CreateCouponInput = {
       code: form.code.trim().toUpperCase(),
@@ -213,9 +224,7 @@ export default function AdminCouponsPage() {
       setForm(EMPTY_FORM);
       await reload();
     } catch (err) {
-      toast.error(
-        err instanceof ApiError ? err.message : "Could not save coupon.",
-      );
+      setErrors(reportApiError(err, "Could not save coupon."));
     } finally {
       setBusy(false);
     }
@@ -400,14 +409,17 @@ export default function AdminCouponsPage() {
         title={editing ? "Edit coupon" : "New coupon"}
         onClose={() => setOpen(false)}
       >
-        <form onSubmit={save} className="space-y-4 text-sm">
-          <label className="block text-xs font-semibold text-[var(--muted)]">
-            <span className="mb-1 block">Course</span>
+        <form onSubmit={save} noValidate className="space-y-4 text-sm">
+          <Field label="Course" error={errors.courseId}>
             <select
               className={`${inputCls} w-full px-3 py-2`}
               value={form.courseId}
-              onChange={(e) => setForm({ ...form, courseId: e.target.value })}
+              onChange={(e) => {
+                setForm({ ...form, courseId: e.target.value });
+                setErrors((prev) => ({ ...prev, courseId: "" }));
+              }}
               disabled={editing !== null}
+              aria-invalid={errors.courseId ? true : undefined}
               required
             >
               <option value="">Choose a course…</option>
@@ -417,32 +429,37 @@ export default function AdminCouponsPage() {
                 </option>
               ))}
             </select>
-          </label>
+          </Field>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-xs font-semibold text-[var(--muted)]">
-              <span className="mb-1 block">Code</span>
+            <Field label="Code" error={errors.code}>
               <input
                 className={`${inputCls} w-full px-3 py-2 uppercase`}
                 value={form.code}
-                onChange={(e) => setForm({ ...form, code: e.target.value })}
+                onChange={(e) => {
+                  setForm({ ...form, code: e.target.value });
+                  setErrors((prev) => ({ ...prev, code: "" }));
+                }}
+                aria-invalid={errors.code ? true : undefined}
                 required
               />
-            </label>
-            <label className="block text-xs font-semibold text-[var(--muted)]">
-              <span className="mb-1 block">Title</span>
+            </Field>
+            <Field label="Title" error={errors.title}>
               <input
                 className={`${inputCls} w-full px-3 py-2`}
                 value={form.title}
-                onChange={(e) => setForm({ ...form, title: e.target.value })}
+                onChange={(e) => {
+                  setForm({ ...form, title: e.target.value });
+                  setErrors((prev) => ({ ...prev, title: "" }));
+                }}
+                aria-invalid={errors.title ? true : undefined}
                 required
               />
-            </label>
+            </Field>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-xs font-semibold text-[var(--muted)]">
-              <span className="mb-1 block">Type</span>
+            <Field label="Type">
               <select
                 className={`${inputCls} w-full px-3 py-2`}
                 value={form.type}
@@ -453,11 +470,11 @@ export default function AdminCouponsPage() {
                 <option value="percent">Percent off</option>
                 <option value="fixed">Fixed amount (USD)</option>
               </select>
-            </label>
-            <label className="block text-xs font-semibold text-[var(--muted)]">
-              <span className="mb-1 block">
-                {form.type === "percent" ? "Percent (1–100)" : "Amount ($)"}
-              </span>
+            </Field>
+            <Field
+              label={form.type === "percent" ? "Percent (1–100)" : "Amount ($)"}
+              error={errors.value}
+            >
               <input
                 type="number"
                 min={form.type === "percent" ? 1 : 0.01}
@@ -465,36 +482,37 @@ export default function AdminCouponsPage() {
                 step={form.type === "percent" ? 1 : 0.01}
                 className={`${inputCls} w-full px-3 py-2`}
                 value={form.value}
-                onChange={(e) => setForm({ ...form, value: e.target.value })}
+                onChange={(e) => {
+                  setForm({ ...form, value: e.target.value });
+                  setErrors((prev) => ({ ...prev, value: "" }));
+                }}
+                aria-invalid={errors.value ? true : undefined}
                 required
               />
-            </label>
+            </Field>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-xs font-semibold text-[var(--muted)]">
-              <span className="mb-1 block">Starts (optional)</span>
+            <Field label="Starts (optional)" error={errors.startsAt}>
               <input
                 type="datetime-local"
                 className={`${inputCls} w-full px-3 py-2`}
                 value={form.startsAt}
                 onChange={(e) => setForm({ ...form, startsAt: e.target.value })}
               />
-            </label>
-            <label className="block text-xs font-semibold text-[var(--muted)]">
-              <span className="mb-1 block">Expires (optional)</span>
+            </Field>
+            <Field label="Expires (optional)" error={errors.expiresAt}>
               <input
                 type="datetime-local"
                 className={`${inputCls} w-full px-3 py-2`}
                 value={form.expiresAt}
                 onChange={(e) => setForm({ ...form, expiresAt: e.target.value })}
               />
-            </label>
+            </Field>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-xs font-semibold text-[var(--muted)]">
-              <span className="mb-1 block">Max redemptions (optional)</span>
+            <Field label="Max redemptions (optional)" error={errors.maxRedemptions}>
               <input
                 type="number"
                 min={1}
@@ -505,7 +523,7 @@ export default function AdminCouponsPage() {
                 }
                 placeholder="Unlimited"
               />
-            </label>
+            </Field>
             <label className="flex items-end gap-2 pb-2 text-sm font-semibold">
               <input
                 type="checkbox"

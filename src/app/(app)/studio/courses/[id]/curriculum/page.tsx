@@ -199,9 +199,11 @@ export default function CurriculumPage() {
       </div>
 
       <form
+        noValidate
         onSubmit={(e) => {
           e.preventDefault();
           if (!newSectionTitle.trim()) {
+            setNewSectionErrors({ title: "Enter a section title." });
             return;
           }
           setNewSectionTitle("");
@@ -212,26 +214,25 @@ export default function CurriculumPage() {
             setNewSectionErrors,
           );
         }}
-        className="mt-8 flex gap-3"
+        className="mt-8 max-w-md"
       >
-        <input
-          className={`${inputCls} max-w-md`}
-          placeholder="New section title…"
-          value={newSectionTitle}
-          onChange={(e) => {
-            setNewSectionTitle(e.target.value);
-            setNewSectionErrors({});
-          }}
-          aria-invalid={newSectionErrors.title ? true : undefined}
-        />
-        <button className={btn("primary")} disabled={busy}>
-          Add section
-        </button>
-        {newSectionErrors.title ? (
-          <p className="self-center text-xs font-semibold text-red-500">
-            {newSectionErrors.title}
-          </p>
-        ) : null}
+        <Field label="New section title" error={newSectionErrors.title}>
+          <div className="flex gap-3">
+            <input
+              className={inputCls}
+              placeholder="New section title…"
+              value={newSectionTitle}
+              onChange={(e) => {
+                setNewSectionTitle(e.target.value);
+                setNewSectionErrors({});
+              }}
+              aria-invalid={newSectionErrors.title ? true : undefined}
+            />
+            <button className={btn("primary")} disabled={busy}>
+              Add section
+            </button>
+          </div>
+        </Field>
       </form>
 
       {curriculum === null ? (
@@ -439,9 +440,14 @@ export default function CurriculumPage() {
         onClose={() => setRenaming(null)}
       >
         <form
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
-            if (!renameValue.trim() || !renaming) {
+            if (!renaming) {
+              return;
+            }
+            if (!renameValue.trim()) {
+              setRenameErrors({ title: "Enter a section title." });
               return;
             }
             setRenaming(null);
@@ -657,6 +663,7 @@ function LessonDialog({
   async function save(event: React.FormEvent) {
     event.preventDefault();
     if (!title.trim()) {
+      setErrors({ title: "Enter a lesson title." });
       return;
     }
     setBusy(true);
@@ -711,7 +718,7 @@ function LessonDialog({
       title={current ? "Edit lesson" : "New lesson"}
       onClose={onClose}
     >
-      <form onSubmit={save} className="space-y-4">
+      <form onSubmit={save} noValidate className="space-y-4">
         <Field label="Title" error={errors.title}>
           <input
             className={inputCls}
@@ -720,6 +727,7 @@ function LessonDialog({
               setTitle(e.target.value);
               setErrors((prev) => ({ ...prev, title: "" }));
             }}
+            aria-invalid={errors.title ? true : undefined}
             required
           />
         </Field>
@@ -731,6 +739,7 @@ function LessonDialog({
               setDescription(e.target.value);
               setErrors((prev) => ({ ...prev, description: "" }));
             }}
+            aria-invalid={errors.description ? true : undefined}
           />
         </Field>
         <Field label="Video">

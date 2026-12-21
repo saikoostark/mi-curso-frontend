@@ -30,10 +30,23 @@ export default function PasswordPage() {
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (form.newPassword !== form.passwordConfirm) {
-      setErrors({ passwordConfirm: "New passwords do not match." });
+    const nextErrors: FieldErrors = {};
+    if (!form.currentPassword) {
+      nextErrors.currentPassword = "Enter your current password.";
+    }
+    if (!form.newPassword) {
+      nextErrors.newPassword = "Enter a new password.";
+    }
+    if (!form.passwordConfirm) {
+      nextErrors.passwordConfirm = "Confirm your new password.";
+    } else if (form.newPassword !== form.passwordConfirm) {
+      nextErrors.passwordConfirm = "New passwords do not match.";
+    }
+    if (Object.keys(nextErrors).length > 0) {
+      setErrors(nextErrors);
       return;
     }
+    setErrors({});
     setBusy(true);
     try {
       const data = await api.changePassword(form);
@@ -51,7 +64,7 @@ export default function PasswordPage() {
       <h1 className="font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-tight">
         Change password
       </h1>
-      <form onSubmit={submit} className={`${cardCls} mt-8 space-y-4 p-8`}>
+      <form onSubmit={submit} noValidate className={`${cardCls} mt-8 space-y-4 p-8`}>
         <Field label="Current password" error={errors.currentPassword}>
           <PasswordInput
             id="currentPassword"

@@ -92,7 +92,7 @@ export default function EmailPage() {
           </button>
         </div>
       ) : (
-        <form onSubmit={requestChange} className={`${cardCls} mt-8 space-y-4 p-8`}>
+        <form onSubmit={requestChange} noValidate className={`${cardCls} mt-8 space-y-4 p-8`}>
           <Field label="New email" error={errors.email}>
             <input
               className={inputCls}

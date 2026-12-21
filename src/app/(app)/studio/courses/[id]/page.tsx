@@ -66,7 +66,9 @@ export default function EditCoursePage() {
     event?.preventDefault();
     const priceCents = coursePriceCents(value);
     if (priceCents === null) {
-      toast.error("Price must look like 0, 19 or 49.00.");
+      setErrors({
+        priceDollars: "Price must look like 0, 19 or 49.00.",
+      });
       return;
     }
     setBusy(true);
@@ -129,7 +131,7 @@ export default function EditCoursePage() {
         <span className={chipCls}>{course.status}</span>
       </div>
 
-      <form onSubmit={save} className={`${cardCls} mt-8 p-8`}>
+      <form onSubmit={save} noValidate className={`${cardCls} mt-8 p-8`}>
         <CourseFields value={value} onChange={update} errors={errors} />
         <div className="mt-6 flex flex-wrap gap-3">
           <button className={btn("primary")} disabled={busy}>
@@ -162,6 +164,12 @@ export default function EditCoursePage() {
           >
             Archive
           </button>
+          <Link
+            href={`/studio/courses/${course.id}/analytics`}
+            className={btn("secondary")}
+          >
+            Analytics →
+          </Link>
           <Link
             href={`/studio/courses/${course.id}/curriculum`}
             className={btn("secondary")}

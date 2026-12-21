@@ -46,15 +46,14 @@ export function ResetPasswordForm({ token }: { token: string | null }) {
       router.replace("/login");
     } catch (err) {
       const fields = apiFieldErrors(err, { newPassword: "password" });
-      const messages = Object.values(fields);
+      let inline = false;
       for (const field of ["password", "passwordConfirm"] as const) {
         if (fields[field]) {
           setError(field, { message: fields[field] });
+          inline = true;
         }
       }
-      if (messages.length > 0) {
-        toast.error(messages.join(" · "));
-      } else {
+      if (!inline) {
         setFormError(
           err instanceof ApiError ? err.message : "Reset failed.",
         );

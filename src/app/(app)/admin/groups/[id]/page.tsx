@@ -169,7 +169,7 @@ export default function AdminGroupDetailPage() {
       </div>
 
       {group ? (
-        <form onSubmit={save} className={`${cardCls} mt-6 space-y-4 p-6`}>
+        <form onSubmit={save} noValidate className={`${cardCls} mt-6 space-y-4 p-6`}>
           <h2 className="font-[family-name:var(--font-display)] text-lg font-bold">
             Group data
           </h2>

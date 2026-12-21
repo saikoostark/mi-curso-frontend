@@ -229,7 +229,7 @@ export default function AdminCatalogsPage() {
         onClose={() => setDraft(null)}
       >
         {draft ? (
-          <form onSubmit={save} className="space-y-4">
+          <form onSubmit={save} noValidate className="space-y-4">
             <Field label="Name" error={errors.name}>
               <input
                 className={inputCls}

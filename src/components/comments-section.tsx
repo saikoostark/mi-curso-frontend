@@ -57,6 +57,7 @@ export function CommentsSection({
   canModerate = false,
   placeholder = "Write a comment…",
   submitting = false,
+  error,
   onSubmit,
   onDelete,
 }: {
@@ -69,6 +70,8 @@ export function CommentsSection({
   canModerate?: boolean;
   placeholder?: string;
   submitting?: boolean;
+  /** Form-level failure from the last post attempt, shown under the box. */
+  error?: string;
   onSubmit: (body: string) => Promise<void>;
   onDelete: (commentId: string) => Promise<void>;
 }) {
@@ -100,7 +103,13 @@ export function CommentsSection({
             maxLength={5000}
             value={body}
             onChange={(event) => setBody(event.target.value)}
+            aria-invalid={error ? true : undefined}
           />
+          {error ? (
+            <p role="alert" className="text-xs font-semibold text-red-500">
+              {error}
+            </p>
+          ) : null}
           <div className="flex justify-end">
             <button
               type="submit"

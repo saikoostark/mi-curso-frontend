@@ -14,6 +14,11 @@ export default function ForgotPasswordPage() {
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (!identifier.trim()) {
+      setErrors({ identifier: "Enter your email or username." });
+      return;
+    }
+    setErrors({});
     setBusy(true);
     try {
       await api.forgotPassword(identifier);
@@ -40,7 +45,7 @@ export default function ForgotPasswordPage() {
           Check your inbox — the link expires in 60 minutes.
         </p>
       ) : (
-        <form onSubmit={submit} className="mt-6 space-y-4">
+        <form onSubmit={submit} noValidate className="mt-6 space-y-4">
           <Field label="Email or username" error={errors.identifier}>
             <input
               className={inputCls}

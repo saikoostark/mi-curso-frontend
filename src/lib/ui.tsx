@@ -24,7 +24,7 @@ export function btn(
 }
 
 export const inputCls =
-  "w-full rounded-xl border border-[var(--line)] bg-[var(--card)] px-4 py-2.5 text-sm text-[var(--text)] placeholder:text-[var(--muted)]/60 outline-none transition focus:border-[var(--accent)]";
+  "w-full rounded-xl border border-[var(--line)] bg-[var(--card)] px-4 py-2.5 text-sm text-[var(--text)] placeholder:text-[var(--muted)]/60 outline-none transition focus:border-[var(--accent)] aria-invalid:border-red-500/70";
 
 export const labelCls =
   "mb-1.5 block text-xs font-bold tracking-wide text-[var(--muted)] uppercase";
@@ -38,10 +38,12 @@ export const chipCls =
 export function Field({
   label,
   error,
+  hint,
   children,
 }: {
   label: string;
   error?: string | null;
+  hint?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -49,11 +51,34 @@ export function Field({
       <span className={labelCls}>{label}</span>
       {children}
       {error ? (
-        <span className="mt-1.5 block text-xs font-semibold text-red-500">
+        <span
+          role="alert"
+          className="mt-1.5 flex items-start gap-1.5 text-xs font-semibold text-red-500"
+        >
+          <WarningIcon />
           {error}
         </span>
+      ) : hint ? (
+        <span className="mt-1.5 block text-xs text-[var(--muted)]">{hint}</span>
       ) : null}
     </label>
+  );
+}
+
+function WarningIcon() {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 20 20"
+      fill="currentColor"
+      className="mt-px size-3.5 shrink-0"
+    >
+      <path
+        fillRule="evenodd"
+        d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm.75-11.25a.75.75 0 0 0-1.5 0v4a.75.75 0 0 0 1.5 0v-4ZM10 14.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z"
+        clipRule="evenodd"
+      />
+    </svg>
   );
 }
 

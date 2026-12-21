@@ -11,6 +11,7 @@ import { ImageCropDialog } from "@/components/image-crop-dialog";
 import { uploadErrorMessage, uploadMediaFile } from "@/components/media-upload";
 import { PasswordInput } from "@/components/form-field";
 import { Field, btn, cardCls, inputCls } from "@/lib/ui";
+import { reportApiError, type FieldErrors } from "@/lib/form-errors";
 
 export default function ProfilePage() {
   const { user, refreshUser, logout } = useSession();
@@ -31,6 +32,8 @@ export default function ProfilePage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [confirmAvatarRemove, setConfirmAvatarRemove] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [deleteErrors, setDeleteErrors] = useState<FieldErrors>({});
 
   if (!user) {
     return null;
@@ -40,8 +43,10 @@ export default function ProfilePage() {
     avatarOverride === undefined ? user.avatarUrl : avatarOverride;
   const initials = (user.firstName ?? user.username).slice(0, 1).toUpperCase();
 
-  const set = (key: keyof typeof form) => (value: string) =>
+  const set = (key: keyof typeof form) => (value: string) => {
     setForm((f) => ({ ...f, [key]: value }));
+    setErrors((prev) => ({ ...prev, [key]: "" }));
+  };
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -54,9 +59,10 @@ export default function ProfilePage() {
         bio: form.bio || null,
       });
       await refreshUser();
+      setErrors({});
       toast.success("Profile updated.");
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Save failed.");
+      setErrors(reportApiError(err, "Save failed."));
     } finally {
       setBusy(false);
     }
@@ -102,9 +108,7 @@ export default function ProfilePage() {
       await logout();
       router.replace("/auth/recover-account");
     } catch (err) {
-      toast.error(
-        err instanceof ApiError ? err.message : "Delete failed.",
-      );
+      setDeleteErrors(reportApiError(err, "Delete failed."));
     } finally {
       setBusy(false);
     }
@@ -179,33 +183,37 @@ export default function ProfilePage() {
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="First name">
+          <Field label="First name" error={errors.firstName}>
             <input
               className={inputCls}
               value={form.firstName}
               onChange={(e) => set("firstName")(e.target.value)}
+              aria-invalid={errors.firstName ? true : undefined}
             />
           </Field>
-          <Field label="Last name">
+          <Field label="Last name" error={errors.lastName}>
             <input
               className={inputCls}
               value={form.lastName}
               onChange={(e) => set("lastName")(e.target.value)}
+              aria-invalid={errors.lastName ? true : undefined}
             />
           </Field>
         </div>
-        <Field label="Phone">
+        <Field label="Phone" error={errors.phone}>
           <input
             className={inputCls}
             value={form.phone}
             onChange={(e) => set("phone")(e.target.value)}
+            aria-invalid={errors.phone ? true : undefined}
           />
         </Field>
-        <Field label="Bio">
+        <Field label="Bio" error={errors.bio}>
           <textarea
             className={`${inputCls} min-h-28`}
             value={form.bio}
             onChange={(e) => set("bio")(e.target.value)}
+            aria-invalid={errors.bio ? true : undefined}
           />
         </Field>
         <button className={btn("primary")} disabled={busy || avatarBusy}>
@@ -219,7 +227,10 @@ export default function ProfilePage() {
         </h2>
         <button
           className={btn("danger", "mt-4")}
-          onClick={() => setDeleteOpen(true)}
+          onClick={() => {
+            setDeleteErrors({});
+            setDeleteOpen(true);
+          }}
         >
           Delete my account
         </button>
@@ -240,17 +251,26 @@ export default function ProfilePage() {
         onClose={() => setDeleteOpen(false)}
       >
         <form
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
+            if (!deletePassword) {
+              setDeleteErrors({ password: "Enter your password." });
+              return;
+            }
             void confirmDelete();
           }}
           className="space-y-4"
         >
-          <Field label="Your password, to confirm">
+          <Field label="Your password, to confirm" error={deleteErrors.password}>
             <PasswordInput
               id="deletePassword"
+              error={deleteErrors.password}
               value={deletePassword}
-              onChange={(e) => setDeletePassword(e.target.value)}
+              onChange={(e) => {
+                setDeletePassword(e.target.value);
+                setDeleteErrors((prev) => ({ ...prev, password: "" }));
+              }}
               required
               autoComplete="current-password"
             />
