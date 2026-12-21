@@ -3,16 +3,31 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ApiError, api } from "@/lib/api";
+import { ApiError, api, idempotencyKey } from "@/lib/api";
 import type { PurchaseView } from "@/lib/types";
+import { Dialog } from "@/components/dialog";
 import { Pager } from "@/components/pager";
-import { btn, cardCls, chipCls } from "@/lib/ui";
-import { formatUsdCents } from "@/lib/wallet";
+import { btn, cardCls, chipCls, Field, inputCls } from "@/lib/ui";
+import { formatUsdCents, publishWalletBalance } from "@/lib/wallet";
+
+/** Self-service refunds are open for this long after the purchase. */
+const REFUND_WINDOW_DAYS = 14;
+const REFUND_WINDOW_MS = REFUND_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+
+/** Whether this row can still be refunded by the learner. */
+function canSelfRefund(row: PurchaseView): boolean {
+  return (
+    row.status === "completed" &&
+    Date.now() - new Date(row.purchasedAt).getTime() <= REFUND_WINDOW_MS
+  );
+}
 
 export default function PurchasesPage() {
   const [rows, setRows] = useState<PurchaseView[] | null>(null);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+  const [nonce, setNonce] = useState(0);
+  const [refunding, setRefunding] = useState<PurchaseView | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -35,7 +50,7 @@ export default function PurchasesPage() {
     return () => {
       cancelled = true;
     };
-  }, [page]);
+  }, [page, nonce]);
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -44,7 +59,8 @@ export default function PurchasesPage() {
       </h1>
       <p className="mt-1 text-sm text-[var(--muted)]">
         Every acquisition you made, free or paid, with the amount frozen at
-        purchase time.
+        purchase time. Paid courses can be refunded for {REFUND_WINDOW_DAYS}{" "}
+        days after purchase.
       </p>
 
       {rows === null ? (
@@ -90,6 +106,15 @@ export default function PurchasesPage() {
                     {formatUsdCents(row.amountCents)}
                   </span>
                   <span className={chipCls}>{row.status}</span>
+                  {canSelfRefund(row) ? (
+                    <button
+                      type="button"
+                      className={btn("secondary", "px-4 py-1.5 text-xs")}
+                      onClick={() => setRefunding(row)}
+                    >
+                      Refund
+                    </button>
+                  ) : null}
                 </div>
               </div>
               {row.status === "refunded" && row.refundedAt ? (
@@ -103,6 +128,90 @@ export default function PurchasesPage() {
       )}
 
       <Pager page={page} totalPages={totalPages} onChange={setPage} />
+
+      <Dialog
+        open={refunding !== null}
+        title={`Refund — ${refunding?.courseTitle ?? ""}`}
+        onClose={() => setRefunding(null)}
+      >
+        {refunding ? (
+          <RefundForm
+            purchase={refunding}
+            onDone={() => {
+              setRefunding(null);
+              setNonce((current) => current + 1);
+            }}
+          />
+        ) : null}
+      </Dialog>
     </div>
+  );
+}
+
+function RefundForm({
+  purchase,
+  onDone,
+}: {
+  purchase: PurchaseView;
+  onDone: () => void;
+}) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const result = await api.refundMyPurchase(
+        purchase.id,
+        idempotencyKey(),
+        reason.trim() || undefined,
+      );
+      publishWalletBalance(result.wallet.balanceCents);
+      toast.success(
+        `${formatUsdCents(result.purchase.amountCents)} returned to your wallet.`,
+      );
+      onDone();
+    } catch (err) {
+      toast.error(
+        err instanceof ApiError ? err.message : "Refund could not be completed.",
+      );
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <p className="text-sm text-[var(--muted)]">
+        This reverses the purchase, returns{" "}
+        <strong className="text-[var(--text)]">
+          {formatUsdCents(purchase.amountCents)}
+        </strong>{" "}
+        to your wallet and removes your access to the course. Any coupon you
+        used becomes available again.
+      </p>
+      <Field label="Reason (optional)">
+        <textarea
+          className={`${inputCls} min-h-24 resize-y`}
+          maxLength={500}
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+          placeholder="Tell the creator why you are refunding…"
+        />
+      </Field>
+      <div className="flex justify-end gap-3">
+        <button
+          type="button"
+          className={btn("secondary")}
+          onClick={onDone}
+          disabled={busy}
+        >
+          Cancel
+        </button>
+        <button className={btn("danger")} disabled={busy}>
+          {busy ? "Refunding…" : "Refund purchase"}
+        </button>
+      </div>
+    </form>
   );
 }

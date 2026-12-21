@@ -13,6 +13,8 @@ const KIND_LABEL: Record<string, string> = {
   wallet_credit: "Credit",
   course_purchase: "Purchase",
   course_refund: "Refund",
+  course_sale: "Course sale",
+  course_creator_clawback: "Refund clawback",
 };
 
 export default function WalletPage() {
