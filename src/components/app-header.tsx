@@ -54,6 +54,7 @@ export function AppHeader() {
 
   const links: { href: string; label: string }[] = [
     { href: "/courses", label: "Courses" },
+    { href: "/creators", label: "Creators" },
   ];
   if (status === "authenticated") {
     links.push(
