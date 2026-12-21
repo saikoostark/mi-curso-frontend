@@ -140,6 +140,12 @@ export default function StudioCoursesPage() {
                 actions={
                   <>
                     <Link
+                      href={`/studio/courses/${course.id}/analytics`}
+                      className={btn("secondary", "px-4 py-1.5 text-xs")}
+                    >
+                      Analytics
+                    </Link>
+                    <Link
                       href={`/studio/courses/${course.id}/curriculum`}
                       className={btn("secondary", "px-4 py-1.5 text-xs")}
                     >
