@@ -39,6 +39,7 @@ export function CourseEngagement({
   const [comments, setComments] = useState<CourseCommentView[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [postError, setPostError] = useState<string | null>(null);
   const [ratingBusy, setRatingBusy] = useState(false);
   const [confirmRemoveRating, setConfirmRemoveRating] = useState(false);
 
@@ -75,12 +76,15 @@ export function CourseEngagement({
 
   async function submitComment(body: string) {
     setSubmitting(true);
+    setPostError(null);
     try {
       const created = await api.createCourseComment(courseId, body);
       setComments((current) => [created, ...current]);
       toast.success("Comment posted.");
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Could not post.");
+      setPostError(
+        err instanceof ApiError ? err.message : "Could not post the comment.",
+      );
     } finally {
       setSubmitting(false);
     }
@@ -124,9 +128,11 @@ export function CourseEngagement({
   }
 
   const distribution = rating?.distribution ?? {};
+  // Half-star buckets, high to low, so 4.5 and 4 are separate rows.
+  const buckets = [5, 4.5, 4, 3.5, 3, 2.5, 2, 1.5, 1, 0.5];
   const maxBucket = Math.max(
     1,
-    ...[1, 2, 3, 4, 5].map((star) => Number(distribution[String(star)] ?? 0)),
+    ...buckets.map((star) => Number(distribution[String(star)] ?? 0)),
   );
 
   return (
@@ -154,7 +160,7 @@ export function CourseEngagement({
             </div>
 
             <ul className="space-y-1.5">
-              {[5, 4, 3, 2, 1].map((star) => {
+              {buckets.map((star) => {
                 const count = Number(distribution[String(star)] ?? 0);
                 return (
                   <li key={star} className="flex items-center gap-2 text-xs">
@@ -219,6 +225,7 @@ export function CourseEngagement({
         canModerate={canModerate}
         placeholder="Share your thoughts about this course…"
         submitting={submitting}
+        error={postError ?? undefined}
         onSubmit={submitComment}
         onDelete={deleteComment}
       />
